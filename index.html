@@ -1,0 +1,748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Next Candle</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23191919'/%3E%3Cpath d='M10 7v18M22 6v18' stroke='%23fff' stroke-width='2'/%3E%3Crect x='7' y='11' width='6' height='10' fill='%230aac23'/%3E%3Crect x='19' y='10' width='6' height='9' fill='%23dc3c3d'/%3E%3C/svg%3E">
+<style>
+:root{
+  color-scheme:light;
+  --page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.12);
+  --blue:#257de0;--up:#006c10;--up-wash:rgba(10,172,35,.13);--down:#b32b2c;--down-wash:rgba(220,60,61,.13);--flat-wash:rgba(128,128,128,.13);
+}
+@media (prefers-color-scheme:dark){:root{
+  color-scheme:dark;
+  --page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.12);
+  --blue:#338ced;--up:#53c556;--up-wash:rgba(10,172,35,.2);--down:#eb6263;--down-wash:rgba(220,60,61,.22);--flat-wash:rgba(160,160,160,.15);
+}}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{margin:0;background:var(--page);color:var(--ink)}
+body{font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;
+  padding:env(safe-area-inset-top,0px) max(16px,env(safe-area-inset-right,0px)) calc(32px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px))}
+main{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+header{display:flex;justify-content:space-between;align-items:center;gap:12px;padding-top:14px}
+h1{font-size:20px;margin:0}
+h2{font-size:15px;margin:0 0 10px}
+p{margin:0}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-offset:2px}
+.seg{display:flex;padding:3px;border:1px solid var(--ring);border-radius:999px;background:var(--surface)}
+.seg button{border:0;background:none;color:var(--ink2);font-size:14px;min-height:38px;padding:0 14px;border-radius:999px}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.card{background:var(--surface);border:1px solid var(--ring);border-radius:14px;padding:16px;min-width:0}
+.muted{color:var(--ink2);font-size:14px}
+.split{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
+.big{font-size:56px;font-weight:700;line-height:1.05;margin:10px 0 2px}
+.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--ink2)}
+.notice{margin-top:10px;padding:10px 12px;border-radius:10px;background:var(--flat-wash);font-size:14px}
+.bet{margin-top:14px;padding-top:14px;border-top:1px solid var(--grid)}
+.price{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px}
+.price span{display:flex;align-items:center;gap:6px}
+.price input{width:76px;min-height:44px;text-align:right;padding:0 8px;border:1px solid var(--axis);border-radius:10px;background:var(--surface);font-size:18px}
+.verdict{margin-top:10px;padding:12px;border-radius:10px;background:var(--flat-wash);font-size:14px}
+.verdict strong{display:block;font-size:17px}
+.verdict.no{background:var(--down-wash)}.verdict.yes{background:var(--up-wash)}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
+.tiles span{display:block;color:var(--ink2);font-size:13px}
+.tiles b{display:block;font-size:18px;font-weight:650;overflow-wrap:anywhere}
+.tiles small{font-size:13px}
+#chart{touch-action:pan-y;margin-top:4px}
+#chart svg{display:block;width:100%;height:180px}
+#chart text{font-size:11px;fill:var(--ink2);font-variant-numeric:tabular-nums}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-top:1px solid var(--grid)}
+li:first-child{border-top:0;padding-top:0}
+li b{display:block;font-size:14px}
+.vote{text-align:right;font-weight:650;flex:0 0 auto;max-width:44%}
+li>div:first-child{flex:1;min-width:0}
+.vote small{display:block;font-weight:400;color:var(--ink2);font-size:13px}
+.strip{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:3px;margin:12px 0}
+.strip i{font-style:normal;text-align:center;font-size:12px;border-radius:4px;padding:4px 0}
+.strip i.up{background:var(--up-wash)}.strip i.down{background:var(--down-wash)}
+table.mk{font-size:13px}
+table.mk + p{margin-top:8px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th{text-align:left;font-weight:400;color:var(--ink2);font-size:13px}
+th,td{padding:7px 0;border-top:1px solid var(--grid)}
+th:nth-child(n+2),td:nth-child(n+2){text-align:right}
+.more{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--ring);border-radius:10px;background:none;font-size:14px}
+footer{color:var(--ink2);font-size:13px;padding:4px 2px}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Next Candle</h1>
+    <div class="seg" role="group" aria-label="Window length">
+      <button type="button" data-size="900">15 min</button>
+      <button type="button" data-size="3600">1 hour</button>
+    </div>
+  </header>
+
+  <div class="card" id="status" role="status">
+    <p id="statusText">Loading 45 days of Bitcoin prices…</p>
+    <button type="button" class="more" id="retry" hidden>Try again</button>
+  </div>
+
+  <div id="app" hidden style="display:contents">
+    <section class="card" aria-label="Current call">
+      <div class="split muted"><span id="windowLabel"></span><span id="countdown"></span></div>
+      <div class="big" id="call" aria-live="polite"></div>
+      <p id="agree"></p>
+      <p class="muted" id="live"></p>
+      <p class="notice" id="late" hidden></p>
+      <div class="bet">
+        <label class="price" for="price">
+          <span>Kalshi price for this side</span>
+          <span><input id="price" type="number" inputmode="decimal" min="1" max="99" value="50">¢</span>
+        </label>
+        <div class="verdict" id="verdict"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Now vs. this time yesterday</h2>
+      <div class="tiles">
+        <div><span>Now</span><b id="nowPrice">–</b></div>
+        <div><span>Yesterday</span><b id="ydayPrice">–</b></div>
+        <div><span>Change</span><b id="change">–</b><small id="changePct"></small></div>
+      </div>
+      <p class="muted" id="readout">Touch the line to see a price.</p>
+      <div id="chart"></div>
+    </section>
+
+    <section class="card">
+      <h2>Other markets</h2>
+      <table class="mk">
+        <thead><tr><th>Asset</th><th>Price</th><th>1 hour</th><th>24 hours</th><th>Same as BTC</th></tr></thead>
+        <tbody id="mk"></tbody>
+      </table>
+      <p class="muted" id="mkNote">Same as BTC is the share of the last 30 days' 15-minute windows that went the same way as Bitcoin. Gold is PAXG, a token backed by gold, so it can differ from the gold market.</p>
+    </section>
+
+    <section class="card">
+      <h2>What the call is based on</h2>
+      <p class="muted" style="margin-bottom:10px">A signal only gets a vote after it has beaten chance in the replay. Until then it is shown but ignored.</p>
+      <ul id="signals"></ul>
+    </section>
+
+    <section class="card">
+      <h2>This time on past days</h2>
+      <p id="histSum"></p>
+      <p class="muted" id="hourSum"></p>
+      <div class="strip" id="strip" aria-hidden="true"></div>
+      <table>
+        <thead><tr><th>Day</th><th>Start</th><th>Move</th><th>Result</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <button type="button" class="more" id="more"></button>
+    </section>
+
+    <section class="card">
+      <h2>How often the call has been right</h2>
+      <div class="tiles">
+        <div><span>All windows</span><b id="recAll"></b><small class="muted" id="recAllN"></small></div>
+        <div><span>This time only</span><b id="recSlot"></b><small class="muted" id="recSlotN"></small></div>
+        <div><span>Need at 50¢</span><b>51.8%</b><small class="muted">after fees</small></div>
+      </div>
+      <p class="muted" id="recNote"></p>
+    </section>
+  </div>
+
+  <footer>Prices are Coinbase BTC-USD. Kalshi settles on a 60-second average of the CF Benchmarks index, so a close window can settle the other way. Times are your phone's; Kalshi tickers use Eastern. Past results don't predict the next move. Not financial advice.</footer>
+</main>
+
+<script id="logic">
+// Pure functions: no DOM, no network.
+var NC = (() => {
+  const DAY = 86400, STEP = 900, LOOKBACK = 14;
+  const dirOf = w => (w.c >= w.o ? 1 : -1); // a tie counts as up, like Kalshi's "at least"
+
+  function buildWindows(candles, size) {
+    if (size === STEP) return candles;
+    const out = new Map();
+    for (const [t, c] of candles) {
+      if (t % size) continue;
+      const last = candles.get(t + size - STEP);
+      if (last) out.set(t, { o: c.o, c: last.c });
+    }
+    return out;
+  }
+  // Price at instant t: close of the candle ending at t, else open of the one starting at t.
+  function priceAt(candles, t) {
+    const before = candles.get(t - STEP);
+    if (before) return before.c;
+    const after = candles.get(t);
+    return after ? after.o : null;
+  }
+  const compare = (a, b) => (a == null || b == null ? 0 : Math.sign(a - b));
+
+  function pastDays(windows, T, count) {
+    const out = [];
+    for (let k = 1; k <= count; k++) {
+      const t = T - k * DAY, w = windows.get(t);
+      if (w) out.push({ t, o: w.o, c: w.c, dir: dirOf(w) });
+    }
+    return out;
+  }
+  const recentSpan = size => (size === STEP ? 3600 : 4 * 3600);
+
+  const ALTS = ['ETH', 'SOL', 'DOGE', 'XRP'], GOLD = 'PAXG';
+  const SIGNALS = ['yesterday', 'days', 'day', 'recent', 'last', 'alts', 'catchup', 'gold'];
+  // Last known close at or before t (other markets can skip quiet candles).
+  function fill(m, t) {
+    if (!m) return null;
+    for (let i = 1; i <= 8; i++) { const c = m.get(t - i * STEP); if (c) return c.c; }
+    return null;
+  }
+  const ret = (m, t, span) => { const a = fill(m, t), b = fill(m, t - span); return a && b ? a / b - 1 : null; };
+
+  // Every input had already happened at time T, so the backtest cannot peek.
+  function signals(candles, windows, T, size, others = {}) {
+    const now = priceAt(candles, T);
+    const y = windows.get(T - DAY), prev = windows.get(T - size);
+    const past = pastDays(windows, T, LOOKBACK);
+    const ups = past.filter(p => p.dir > 0).length;
+    const span = recentSpan(size);
+    const altRets = ALTS.map(a => ret(others[a], T, span)).filter(v => v != null);
+    const altAvg = altRets.length >= 3 ? altRets.reduce((a, b) => a + b, 0) / altRets.length : null;
+    const btc = ret(candles, T, span), gold = ret(others[GOLD], T, DAY);
+    return {
+      yesterday: y ? dirOf(y) : 0,
+      days: past.length >= 10 ? Math.sign(2 * ups - past.length) : 0,
+      day: compare(now, priceAt(candles, T - DAY)),
+      recent: compare(now, priceAt(candles, T - span)),
+      last: prev ? dirOf(prev) : 0,
+      alts: altRets.length >= 3 ? Math.sign(2 * altRets.filter(v => v > 0).length - altRets.length) : 0,
+      catchup: altAvg != null && btc != null ? Math.sign(altAvg - btc) : 0,
+      gold: gold != null ? Math.sign(gold) : 0,
+    };
+  }
+
+  const tally = () => ({ wins: 0, n: 0 });
+  const newTallies = () => Object.fromEntries(SIGNALS.map(k => [k, tally()]));
+  // A signal gets a vote only once its record beats a coin flip by 3 standard errors over 200+ calls.
+  // Neighbouring windows share most of their inputs, so only a quarter of the calls count as independent.
+  // A signal that reliably loses is used in reverse.
+  function weightsOf(t) {
+    const out = {};
+    for (const k of SIGNALS) {
+      const { wins, n } = t[k];
+      if (n < 200) continue;
+      const hit = wins / n, z = (hit - 0.5) / Math.sqrt(0.25 / (n / 4));
+      if (Math.abs(z) >= 3) out[k] = { w: Math.abs(hit - 0.5), flip: hit < 0.5 ? -1 : 1 };
+    }
+    return out;
+  }
+  function decide(s, t) {
+    const weights = weightsOf(t), used = Object.keys(weights);
+    let score = 0;
+    for (const k of used) score += weights[k].w * weights[k].flip * s[k];
+    return { call: Math.sign(score), used, weights };
+  }
+  // Share of Bitcoin's windows (last `days`) that another market moved the same way.
+  function agreement(candles, other, days, now) {
+    let same = 0, n = 0;
+    for (const [t, w] of candles) {
+      if (t < now - days * DAY) continue;
+      const o = other && other.get(t);
+      if (!o) continue;
+      n++; if (dirOf(w) === dirOf(o)) same++;
+    }
+    return n ? same / n : null;
+  }
+
+  function wilson(wins, n) {
+    if (!n) return [0, 1];
+    const z = 1.96, p = wins / n, d = 1 + z * z / n;
+    const mid = p + z * z / (2 * n), half = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n));
+    return [(mid - half) / d, (mid + half) / d];
+  }
+
+  // Walk-forward: each window is called using only the signal records from windows that had already ended.
+  function backtest(candles, size, now, others = {}) {
+    const windows = buildWindows(candles, size);
+    let first = Infinity;
+    for (const t of candles.keys()) if (t < first) first = t;
+    const slot = (Math.floor(now / size) * size) % DAY;
+    const run = newTallies();
+    const r = { all: tally(), slot: tally(), skipped: 0, from: Infinity, to: 0, signals: run };
+    for (const T of [...windows.keys()].sort((a, b) => a - b)) {
+      if (T + size > now || T - LOOKBACK * DAY < first) continue;
+      const s = signals(candles, windows, T, size, others), actual = dirOf(windows.get(T));
+      r.from = Math.min(r.from, T); r.to = Math.max(r.to, T);
+      const call = decide(s, run).call;
+      for (const k in s) if (s[k]) { run[k].n++; if (s[k] === actual) run[k].wins++; }
+      if (!call) { r.skipped++; continue; }
+      r.all.n++; if (call === actual) r.all.wins++;
+      if (T % DAY === slot) { r.slot.n++; if (call === actual) r.slot.wins++; }
+    }
+    return r;
+  }
+
+  // Kalshi taker fee is 0.07 × price × (1 − price) dollars per contract. Returned in cents.
+  const feeCents = cents => 7 * (cents / 100) * (1 - cents / 100);
+
+  function verdict(cents, record) {
+    if (!(cents >= 1 && cents <= 99)) return { kind: '', title: 'Enter a price from 1 to 99', detail: '' };
+    if (!record.n) return { kind: '', title: 'Not enough history yet', detail: '' };
+    if (cents < 40 || cents > 60) return { kind: '', title: "The record doesn't apply at this price",
+      detail: 'It only covers buying at the start of a window, near 50¢. A price this far off means Bitcoin has already moved.' };
+    const need = cents + feeCents(cents), hit = 100 * record.wins / record.n, low = 100 * wilson(record.wins, record.n)[0];
+    const gap = hit - need;
+    const detail = `At ${cents}¢ you need ${need.toFixed(1)}% to break even. The record is ${hit.toFixed(1)}%, ` +
+      `an average of ${gap >= 0 ? '+' : '−'}${Math.abs(gap).toFixed(1)}¢ per contract.`;
+    if (low > need) return { kind: 'yes', title: 'Past data clears breakeven', detail: detail + ' That is history, not a promise.' };
+    if (hit > need) return { kind: '', title: 'Not proven', detail: detail + ' The margin is small enough to be luck.' };
+    return { kind: 'no', title: 'Skip this one', detail };
+  }
+
+  return { DAY, STEP, LOOKBACK, ALTS, GOLD, SIGNALS, dirOf, buildWindows, priceAt, fill, ret, pastDays, signals, weightsOf, decide, agreement, wilson, backtest, feeCents, verdict, recentSpan };
+})();
+</script>
+
+<script>
+(() => {
+  const { DAY, STEP } = NC;
+  const DAYS = 45, CACHE = 'nc-candles-v1';
+  const $ = id => document.getElementById(id);
+  const nowSec = () => Math.floor(Date.now() / 1000);
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  const iso = t => new Date(t * 1000).toISOString();
+
+  const candles = new Map();
+  const SYMS = [...NC.ALTS, NC.GOLD], others = Object.fromEntries(SYMS.map(x => [x, new Map()]));
+  const lives = {}, fails = {};
+  let othersBusy = false, lastOthers = 0;
+  let size = 900, live = null, yday = null, ydayAt = 0, loaded = false, busy = false, failed = false;
+  let showAll = false, shownWindow = 0, lastTry = 0, record = null, recordKey = '', chartState = null, picked = null;
+  try { if (localStorage.getItem('nc-size') === '3600') size = 3600; } catch {}
+
+  // ---------- data ----------
+  const bases = ['https://api.exchange.coinbase.com'];
+  if (location.protocol.startsWith('http')) bases.push('/cb'); // same-site fallback, see vercel.json
+
+  async function getJSON(path, product = 'BTC-USD') {
+    let error;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      for (const base of [...bases]) {
+        try {
+          const res = await fetch(`${base}/products/${product}${path}`, { cache: 'no-store' });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (base !== bases[0]) bases.reverse();
+          return data;
+        } catch (e) { error = e; }
+      }
+      await sleep(600 * 2 ** attempt);
+    }
+    throw error;
+  }
+
+  async function fetchCandles(product, target, from, to, label) {
+    const chunks = [];
+    for (let end = to; end >= from; end -= 300 * STEP) chunks.push([Math.max(from, end - 299 * STEP), end]);
+    let done = 0;
+    const got = new Map();
+    for (let i = 0; i < chunks.length; i += 3) {
+      const started = Date.now();
+      await Promise.all(chunks.slice(i, i + 3).map(async ([a, b]) => {
+        const rows = await getJSON(`/candles?granularity=900&start=${iso(a)}&end=${iso(b)}`, product);
+        for (const [t, , , open, close] of rows) {
+          if (Number(t) + STEP <= nowSec()) got.set(Number(t), { o: Number(open), c: Number(close) });
+        }
+        if (label && !loaded) $('statusText').textContent = `Loading ${label} prices… ${Math.round(100 * ++done / chunks.length)}%`;
+      }));
+      if (i + 3 < chunks.length) await sleep(Math.max(0, 450 - (Date.now() - started)));
+    }
+    for (const [t, v] of got) target.set(t, v); // only keep complete downloads
+  }
+
+  const cacheKey = sym => (sym === 'BTC' ? CACHE : `nc-c-${sym}`);
+  function restore(sym, map) {
+    try {
+      const min = nowSec() - DAYS * DAY;
+      for (const [t, o, c] of JSON.parse(localStorage.getItem(cacheKey(sym)) || '[]')) {
+        if (t >= min) map.set(Number(t), { o: Number(o), c: Number(c) });
+      }
+    } catch {}
+  }
+  function save(sym, map) {
+    try { localStorage.setItem(cacheKey(sym), JSON.stringify([...map].map(([t, v]) => [t, v.o, v.c]))); } catch {}
+  }
+
+  async function syncCandles(sym = 'BTC', map = candles) {
+    const newest = Math.floor(nowSec() / STEP) * STEP - STEP;
+    const oldest = newest - DAYS * DAY + STEP;
+    let first = Infinity, last = 0;
+    for (const t of map.keys()) {
+      if (t < oldest) { map.delete(t); continue; }
+      first = Math.min(first, t); last = Math.max(last, t);
+    }
+    const from = first <= oldest + DAY ? last - STEP : oldest;
+    await fetchCandles(`${sym}-USD`, map, from, newest, sym === 'BTC' ? 'Bitcoin' : null);
+    save(sym, map);
+  }
+  // Other markets load in the background. One that can't be reached is skipped; the app works without it.
+  async function syncOthers() {
+    if (othersBusy) return;
+    othersBusy = true; lastOthers = nowSec();
+    for (const sym of SYMS) {
+      if (fails[sym] >= 2 && !others[sym].size) continue;
+      try { await syncCandles(sym, others[sym]); fails[sym] = 0; } catch { fails[sym] = (fails[sym] || 0) + 1; }
+    }
+    othersBusy = false; recordKey = '';
+    if (loaded) render();
+  }
+  async function syncLive() {
+    const price = Number((await getJSON('/ticker')).price);
+    if (price > 0) live = price;
+  }
+  // ---------- live feed (WebSocket) ----------
+  let ws = null, wsTry = 0, raf = 0, lastChart = 0;
+  function tick() {
+    if (!loaded || !live) return;
+    const T = currentWindow(), start = NC.priceAt(candles, T);
+    const then = yday ?? NC.priceAt(candles, Math.floor((nowSec() - DAY) / STEP) * STEP);
+    $('nowPrice').textContent = money(live);
+    if (then) {
+      const dir = live >= then ? 1 : -1;
+      $('change').textContent = signed(live - then); $('change').className = tone(dir);
+      $('changePct').textContent = `${dir > 0 ? '▲' : '▼'} ${pct(live, then)}`; $('changePct').className = tone(dir);
+    }
+    if (start && candles.has(T - STEP)) $('live').textContent = `Started at ${money(start)}. Now ${signed(live - start)} from the start.`;
+    if (Date.now() - lastChart > 1000) { lastChart = Date.now(); drawChart(then); renderMarkets(); }
+  }
+  function connect() {
+    try { ws = new WebSocket('wss://ws-feed.exchange.coinbase.com'); } catch { return; }
+    ws.onopen = () => {
+      wsTry = 0;
+      // Gold goes in its own message so a product Coinbase doesn't list can't cancel the rest.
+      ws.send(JSON.stringify({ type: 'subscribe', product_ids: ['BTC-USD', ...NC.ALTS.map(a => `${a}-USD`)], channels: ['ticker'] }));
+      ws.send(JSON.stringify({ type: 'subscribe', product_ids: [`${NC.GOLD}-USD`], channels: ['ticker'] }));
+    };
+    ws.onmessage = e => {
+      let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (m.type !== 'ticker' || !(Number(m.price) > 0)) return;
+      const sym = String(m.product_id || 'BTC-USD').replace('-USD', '');
+      if (sym === 'BTC') live = Number(m.price); else lives[sym] = Number(m.price);
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; tick(); });
+    };
+    ws.onclose = () => setTimeout(connect, Math.min(15000, 1000 * 2 ** wsTry++));
+  }
+
+  async function syncYesterday() {
+    const t = nowSec() - DAY;
+    const rows = await getJSON(`/candles?granularity=60&start=${iso(t - 900)}&end=${iso(t)}`);
+    const best = rows.filter(r => r[0] + 60 <= t).sort((a, b) => b[0] - a[0])[0];
+    if (best) yday = Number(best[4]);
+    ydayAt = Date.now();
+  }
+
+  async function refresh(full) {
+    if (busy) return;
+    busy = true; lastTry = nowSec();
+    try {
+      const boundary = Math.floor(nowSec() / STEP) * STEP;
+      if (full || !candles.has(boundary - STEP)) { await syncCandles(); recordKey = ''; }
+      await syncLive();
+      if (full || Date.now() - ydayAt > 55000) await syncYesterday();
+      loaded = true; failed = false;
+      if (full || nowSec() - lastOthers > 60) syncOthers();
+    } catch (e) {
+      failed = true;
+    } finally {
+      busy = false;
+      render();
+    }
+  }
+
+  // ---------- formatting ----------
+  const money = v => '$' + Math.round(v).toLocaleString('en-US');
+  const signed = v => (v >= 0 ? '+' : '−') + '$' + Math.abs(v).toLocaleString('en-US', { maximumFractionDigits: 0 });
+  const pct = (a, b) => `${a >= b ? '+' : '−'}${Math.abs((a - b) / b * 100).toFixed(2)}%`;
+  const clock = t => new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  const dayName = t => new Date(t * 1000).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric' });
+  const arrow = d => (d > 0 ? '▲ Up' : d < 0 ? '▼ Down' : '– None');
+  const tone = d => (d > 0 ? 'up' : d < 0 ? 'down' : 'flat');
+  const rate = r => (r.n ? (100 * r.wins / r.n).toFixed(1) + '%' : '–');
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text != null) node.textContent = text;
+    return node;
+  };
+
+  // ---------- render ----------
+  const currentWindow = () => Math.floor(nowSec() / size) * size;
+
+  function renderCountdown() {
+    const left = Math.max(0, currentWindow() + size - nowSec());
+    $('countdown').textContent = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')} left`;
+    const elapsed = nowSec() - currentWindow();
+    const late = elapsed > (size === 900 ? 120 : 300);
+    $('late').hidden = !late;
+    if (late) $('late').textContent = `This window is already underway. The record is for buying at the start, so wait for ${clock(currentWindow() + size)}.`;
+  }
+
+  function current() {
+    const T = currentWindow(), windows = NC.buildWindows(candles, size), ready = candles.has(T - STEP);
+    const s = ready ? NC.signals(candles, windows, T, size, others) : null;
+    const d = s && record ? NC.decide(s, record.signals) : { call: 0, used: [], weights: {} };
+    return { T, windows, ready, s, d };
+  }
+
+  const fmtPx = v => (v >= 100 ? money(v) : v >= 1 ? '$' + v.toFixed(2) : '$' + v.toFixed(4));
+  const pc = v => (v == null ? 'no data' : `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(2)}%`);
+  function renderMarkets() {
+    if (!loaded) return;
+    const now = nowSec(), edge = Math.floor(now / STEP) * STEP;
+    const list = [['Bitcoin', 'BTC', candles, live], ...SYMS.map(x => [x === NC.GOLD ? 'Gold (PAXG)' : x, x, others[x], lives[x]])];
+    const rows = [];
+    for (const [name, sym, map, px] of list) {
+      const price = px ?? NC.fill(map, edge);
+      if (!price) continue;
+      const change = span => { const b = NC.fill(map, Math.floor((now - span) / STEP) * STEP); return b ? price / b - 1 : null; };
+      const tr = el('tr'), h1 = change(3600), h24 = change(DAY), same = sym === 'BTC' ? null : NC.agreement(candles, map, 30, now);
+      tr.append(el('td', '', name), el('td', '', fmtPx(price)),
+        el('td', h1 == null ? 'flat' : tone(h1 >= 0 ? 1 : -1), h1 == null ? '–' : pc(h1)),
+        el('td', h24 == null ? 'flat' : tone(h24 >= 0 ? 1 : -1), h24 == null ? '–' : pc(h24)),
+        el('td', '', same == null ? '–' : `${Math.round(same * 100)}%`));
+      rows.push(tr);
+    }
+    $('mk').replaceChildren(...rows);
+  }
+
+  function renderVerdict() {
+    const call = current().d.call;
+    const v = call && record ? NC.verdict(Number($('price').value), record.all)
+      : { kind: '', title: 'No call, no trade', detail: 'Wait for a window where the signals agree.' };
+    const box = $('verdict');
+    box.className = `verdict ${v.kind}`;
+    box.replaceChildren(el('strong', '', v.title), el('span', '', v.detail));
+  }
+
+  function render() {
+    for (const b of document.querySelectorAll('.seg button')) b.setAttribute('aria-pressed', String(Number(b.dataset.size) === size));
+    $('status').hidden = loaded && !failed;
+    $('retry').hidden = !failed;
+    if (failed) {
+      $('statusText').textContent = loaded
+        ? "Couldn't refresh from Coinbase. What you see below may be out of date."
+        : "Couldn't reach Coinbase. Check your connection, then try again.";
+    }
+    $('app').hidden = !loaded;
+    $('app').style.display = loaded ? 'contents' : 'none';
+    if (!loaded) return;
+
+    const now = nowSec(), T = currentWindow(), windows = NC.buildWindows(candles, size);
+    const ready = candles.has(T - STEP);
+    shownWindow = T;
+    const key = `${size}:${T}:${candles.size}:${SYMS.map(x => others[x].size).join(',')}`;
+    if (key !== recordKey) { record = NC.backtest(candles, size, now, others); recordKey = key; }
+
+    // call
+    $('windowLabel').textContent = `${clock(T)} – ${clock(T + size)} window`;
+    renderCountdown();
+    const cur = current(), s = cur.s, call = cur.d.call;
+    $('call').textContent = !ready ? '…' : call > 0 ? '▲ UP' : call < 0 ? '▼ DOWN' : 'SKIP';
+    $('call').className = `big ${tone(call)}`;
+    if (!ready) {
+      $('agree').textContent = 'Waiting for the last candle to close.';
+      $('live').textContent = '';
+    } else {
+      const used = cur.d.used, agree = used.filter(k => s[k] * cur.d.weights[k].flip === call).length;
+      $('agree').textContent = !used.length ? 'No signal has beaten chance in the replay yet, so there is no call.'
+        : call ? `${agree} of ${used.length} signals that have beaten chance point ${call > 0 ? 'up' : 'down'}.`
+        : 'The signals that have beaten chance cancel out.';
+      const start = NC.priceAt(candles, T);
+      $('live').textContent = live && start
+        ? `Started at ${money(start)}. Now ${signed(live - start)} from the start.` : '';
+    }
+    renderVerdict();
+
+    // yesterday
+    const then = yday ?? NC.priceAt(candles, Math.floor((now - DAY) / STEP) * STEP);
+    $('nowPrice').textContent = live ? money(live) : '–';
+    $('ydayPrice').textContent = then ? money(then) : '–';
+    $('change').textContent = live && then ? signed(live - then) : '–';
+    $('change').className = live && then ? tone(live >= then ? 1 : -1) : '';
+    $('changePct').textContent = live && then ? `${live >= then ? '▲' : '▼'} ${pct(live, then)}` : '';
+    $('changePct').className = live && then ? tone(live >= then ? 1 : -1) : '';
+    drawChart(then);
+
+    // signals
+    const list = $('signals');
+    list.replaceChildren();
+    if (ready) {
+      const y = windows.get(T - DAY), past = NC.pastDays(windows, T, NC.LOOKBACK);
+      const ups = past.filter(p => p.dir > 0).length;
+      const p0 = NC.priceAt(candles, T), pDay = NC.priceAt(candles, T - DAY), pRecent = NC.priceAt(candles, T - NC.recentSpan(size));
+      const span = NC.recentSpan(size), prev = windows.get(T - size);
+      const altList = NC.ALTS.map(a => { const v = NC.ret(others[a], T, span); return `${a} ${v == null ? '–' : v >= 0 ? '▲' : '▼'}`; }).join('  ');
+      const altRets = NC.ALTS.map(a => NC.ret(others[a], T, span)).filter(v => v != null);
+      const altAvg = altRets.length ? altRets.reduce((a, b) => a + b, 0) / altRets.length : null;
+      const rows = [
+        ['yesterday', 'Yesterday, same window', y ? `That window moved ${pct(y.c, y.o)}` : 'No data'],
+        ['days', `Past ${NC.LOOKBACK} days, same window`, `${ups} up, ${past.length - ups} down`],
+        ['day', 'Trend over 24 hours', p0 && pDay ? `${pct(p0, pDay)} at the window start` : 'No data'],
+        ['recent', size === 900 ? 'Last hour' : 'Last 4 hours', p0 && pRecent ? `${pct(p0, pRecent)} at the window start` : 'No data'],
+        ['last', 'Window just before', prev ? `It moved ${pct(prev.c, prev.o)}` : 'No data'],
+        ['alts', size === 900 ? 'ETH, SOL, DOGE, XRP: last hour' : 'ETH, SOL, DOGE, XRP: last 4 hours', altRets.length >= 3 ? altList : 'Still loading'],
+        ['catchup', 'Alts vs Bitcoin', altAvg == null ? 'Still loading' : `Alts ${pc(altAvg)}, Bitcoin ${pc(NC.ret(candles, T, span))}`],
+        ['gold', 'Gold (PAXG): 24 hours', others[NC.GOLD].size ? pc(NC.ret(others[NC.GOLD], T, DAY)) : 'Not available'],
+      ];
+      for (const [k, name, detail] of rows) {
+        const wt = cur.d.weights[k], n = record.signals[k].n;
+        const status = wt ? (wt.flip > 0 ? 'in use' : 'in use, reversed') : n < 200 ? 'too little data' : 'no edge, ignored';
+        const item = el('li'), left = el('div'), vote = el('div', `vote ${tone(s[k])}`, arrow(s[k]));
+        left.append(el('b', '', name), el('span', 'muted', detail));
+        vote.append(el('small', '', `right ${rate(record.signals[k])} · ${status}`));
+        item.append(left, vote);
+        list.append(item);
+      }
+    }
+
+    renderMarkets();
+
+    // past days
+    const past = NC.pastDays(windows, T, 30);
+    const ups = past.filter(p => p.dir > 0).length;
+    $('histSum').textContent = `${clock(T)} window, last ${past.length} days: ${ups} up, ${past.length - ups} down.`;
+    if (size === 900) {
+      const H = Math.floor(T / 3600) * 3600;
+      const hour = NC.pastDays(NC.buildWindows(candles, 3600), H, 30);
+      const hUps = hour.filter(p => p.dir > 0).length;
+      $('hourSum').textContent = `Whole ${clock(H)} – ${clock(H + 3600)} hour: ${hUps} up, ${hour.length - hUps} down.`;
+    }
+    $('hourSum').hidden = size !== 900;
+    $('strip').replaceChildren(...[...past].reverse().map(p => el('i', tone(p.dir), p.dir > 0 ? '▲' : '▼')));
+    $('rows').replaceChildren(...(showAll ? past : past.slice(0, 7)).map(p => {
+      const tr = el('tr');
+      tr.append(el('td', '', dayName(p.t)), el('td', '', money(p.o)), el('td', '', pct(p.c, p.o)), el('td', tone(p.dir), arrow(p.dir)));
+      return tr;
+    }));
+    $('more').textContent = showAll ? 'Show 7 days' : `Show all ${past.length} days`;
+
+    // record
+    $('recAll').textContent = rate(record.all);
+    $('recAllN').textContent = `of ${record.all.n.toLocaleString('en-US')} calls`;
+    $('recSlot').textContent = rate(record.slot);
+    $('recSlotN').textContent = `of ${record.slot.n} calls`;
+    const [lo, hi] = NC.wilson(record.all.wins, record.all.n);
+    const days = record.to ? Math.round((record.to - record.from) / DAY) : 0;
+    $('recNote').textContent = `Replayed over the last ${days} days, using only what was known before each window. ` +
+      `A coin gets 50%. Luck alone could put the true rate anywhere from ${(100 * lo).toFixed(1)}% to ${(100 * hi).toFixed(1)}%. ` +
+      `"This time only" is too few calls to lean on. Skipped ${record.skipped.toLocaleString('en-US')} windows where no signal had shown an edge.` +
+      (size === 3600 ? " Kalshi's up/down market is the 15-minute one, so check what an hourly contract asks before using this view." : '');
+  }
+
+  // ---------- chart ----------
+  function drawChart(then) {
+    const box = $('chart');
+    const width = box.clientWidth || 320, height = 180, left = 46, right = 8, top = 10, bottom = 22;
+    const now = nowSec(), from = now - DAY - 7200;
+    const pts = [];
+    for (const [t, c] of candles) if (t + STEP >= from) pts.push([t + STEP, c.c]);
+    pts.sort((a, b) => a[0] - b[0]);
+    if (live) pts.push([now, live]);
+    if (pts.length < 2) { box.replaceChildren(); return; }
+
+    const values = pts.map(p => p[1]).concat(then ? [then] : []);
+    let lo = Math.min(...values), hi = Math.max(...values);
+    const pad = (hi - lo) * 0.15 || 50;
+    lo -= pad; hi += pad;
+    const x = t => left + (t - from) / (now - from) * (width - left - right);
+    const y = v => top + (hi - v) / (hi - lo) * (height - top - bottom);
+
+    const raw = (hi - lo) / 3, mag = 10 ** Math.floor(Math.log10(raw));
+    const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(v => v >= raw);
+    let svg = '';
+    for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) {
+      svg += `<line x1="${left}" x2="${width - right}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--grid)"/>` +
+        `<text x="0" y="${y(v) + 4}">$${(v / 1000).toFixed(step < 100 ? 2 : 1)}K</text>`;
+    }
+    for (let t = Math.ceil(from / 3600) * 3600; t <= now; t += 3600) {
+      const h = new Date(t * 1000).getHours();
+      if (h % 6 === 0 && x(t) > left + 14 && x(t) < width - 24) {
+        svg += `<text x="${x(t)}" y="${height - 6}" text-anchor="middle">${new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric' })}</text>`;
+      }
+    }
+    if (then) {
+      svg += `<line x1="${left}" x2="${width - right}" y1="${y(then)}" y2="${y(then)}" style="stroke:var(--ink2);stroke-width:1.5;stroke-dasharray:6 4"/>`;
+    }
+    svg += `<path d="${pts.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" style="fill:none;stroke:var(--blue);stroke-width:2;stroke-linejoin:round;stroke-linecap:round"/>`;
+    const dot = (t, v) => `<circle cx="${x(t)}" cy="${y(v)}" r="4.5" style="fill:var(--blue);stroke:var(--surface);stroke-width:2"/>`;
+    if (then) svg += dot(now - DAY, then);
+    if (live) svg += dot(now, live);
+    svg += `<line id="cross" y1="${top}" y2="${height - bottom}" style="stroke:var(--axis)" visibility="hidden"/>`;
+
+    box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Bitcoin price over the last 26 hours. The dashed line is the price this time yesterday.">${svg}</svg>`;
+    chartState = { pts, x };
+    if (picked) showPoint(picked);
+  }
+
+  function showPoint(t) {
+    const svg = $('chart').querySelector('svg'), { pts, x } = chartState;
+    let best = pts[0];
+    for (const p of pts) if (Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p;
+    const cross = svg.querySelector('#cross');
+    cross.setAttribute('x1', x(best[0]));
+    cross.setAttribute('x2', x(best[0]));
+    cross.setAttribute('visibility', 'visible');
+    $('readout').textContent = `${dayName(best[0])}, ${clock(best[0])}: ${money(best[1])}`;
+  }
+
+  function probe(event) {
+    const svg = $('chart').querySelector('svg');
+    if (!svg || !chartState) return;
+    const rect = svg.getBoundingClientRect();
+    const px = (event.clientX - rect.left) * (svg.viewBox.baseVal.width / rect.width);
+    let best = chartState.pts[0];
+    for (const p of chartState.pts) if (Math.abs(chartState.x(p[0]) - px) < Math.abs(chartState.x(best[0]) - px)) best = p;
+    picked = best[0];
+    showPoint(picked);
+  }
+
+  // ---------- events ----------
+  $('chart').addEventListener('pointerdown', probe);
+  $('chart').addEventListener('pointermove', probe);
+  $('price').addEventListener('input', renderVerdict);
+  $('retry').addEventListener('click', () => { failed = false; $('statusText').textContent = 'Trying again…'; $('retry').hidden = true; refresh(true); });
+  $('more').addEventListener('click', () => { showAll = !showAll; render(); });
+  for (const b of document.querySelectorAll('.seg button')) {
+    b.addEventListener('click', () => {
+      size = Number(b.dataset.size);
+      try { localStorage.setItem('nc-size', String(size)); } catch {}
+      render();
+    });
+  }
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(true); });
+  addEventListener('resize', () => { if (loaded) render(); });
+
+  setInterval(() => {
+    if (!loaded) return;
+    renderCountdown();
+    if (currentWindow() !== shownWindow) render();
+    const boundary = Math.floor(nowSec() / STEP) * STEP;
+    if (!candles.has(boundary - STEP) && nowSec() - lastTry >= 5) refresh(false);
+  }, 1000);
+  setInterval(() => { if (document.visibilityState === 'visible') refresh(false); }, 10000);
+
+  restore('BTC', candles);
+  for (const x of SYMS) restore(x, others[x]);
+  render();
+  refresh(true);
+  connect();
+})();
+</script>
+</body>
+</html>
