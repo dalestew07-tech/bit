@@ -77,6 +77,7 @@ th,td{padding:7px 0;border-top:1px solid var(--grid)}
 th:nth-child(n+2),td:nth-child(n+2){text-align:right}
 .more{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--ring);border-radius:10px;background:none;font-size:14px}
 footer{color:var(--ink2);font-size:13px;padding:4px 2px}
+.trow{padding:10px 0;border-top:1px solid var(--line,#8884)}.trow:first-child{border-top:0}.trow b{font-size:20px}.trow small{display:block;margin-top:2px}
 </style>
 </head>
 <body>
@@ -112,6 +113,12 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
         </div>
         <div class="verdict" id="verdict"></div>
       </div>
+    </section>
+
+    <section class="card" aria-label="Price targets">
+      <h2>Where price is headed</h2>
+      <div id="targets"></div>
+      <p class="muted">Middle guess, and a range price lands in about 2 times out of 3. The tilt comes from the model's call and only lasts until this window ends. After that it is a coin flip, so the middle guess is just the current price.</p>
     </section>
 
     <section class="card">
@@ -184,9 +191,9 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
 var NC = (() => {
   const DAY = 86400, STEP = 900, LOOKBACK = 14;
   const ALTS = ['ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC'], GOLD = 'PAXG';
-  const FEATURES = ['prev', 'h1', 'h4', 'd1', 'alts', 'catch', 'gold', 'yday', 'days', 'hour_s', 'hour_c', 'clv', 'volz', 'prevvol', 'regime', 'prevreg', 'round'];
+  const FEATURES = ['prev', 'h1', 'h4', 'd1', 'alts', 'catch', 'gold', 'yday', 'days', 'hour_s', 'hour_c', 'clv', 'volz', 'prevvol', 'regime', 'prevreg', 'round', 'ethw', 'ethgap', 'eth1', 'ethgap1'];
   const GROUPS = { prev: ['prev'], h1: ['h1'], h4: ['h4'], d1: ['d1'], alts: ['alts'], catch: ['catch'], gold: ['gold'], yday: ['yday'], days: ['days'],
-    hour: ['hour_s', 'hour_c'], clv: ['clv'], vol: ['volz', 'prevvol'], regime: ['regime', 'prevreg'], round: ['round'] };
+    hour: ['hour_s', 'hour_c'], clv: ['clv'], vol: ['volz', 'prevvol'], regime: ['regime', 'prevreg'], round: ['round'], eth: ['ethw', 'ethgap', 'eth1', 'ethgap1'] };
   const dirOf = w => (w.c >= w.o ? 1 : -1); // a tie counts as up, like Kalshi's "at least"
   const clip = (v, a = 3) => Math.max(-a, Math.min(a, v));
   const sigmoid = x => 1 / (1 + Math.exp(-x));
@@ -256,6 +263,9 @@ var NC = (() => {
       const s = vol(others[a], T), z = zr(others[a], 3600, s && s * 2);
       if (z != null) { az.push(z); ar.push(ret(others[a], T, 3600)); }
     }
+    // Ethereum on its own: how far it moved in the last window and last hour, and how far it is ahead of or behind Bitcoin
+    const se = vol(others.ETH, T), ez = (span, k) => zr(others.ETH, span, se && se * k);
+    const ethw = ez(size, Math.sqrt(size / STEP)), eth1 = ez(3600, 2);
     const alts = az.length >= 4 ? az.reduce((p, q) => p + q, 0) / az.length : null;
     const sg = vol(others[GOLD], T), gold = zr(others[GOLD], DAY, sg && sg * Math.sqrt(96));
     const prevZ = w ? clip(Math.log(w.c / w.o) / sw) : 0;
@@ -270,6 +280,7 @@ var NC = (() => {
     const px = priceAt(candles, T), lvl = px ? Math.round(px / 1000) * 1000 : null;
     const round = px ? clip((lvl - px) / (px * sig)) : 0;
     const ang = 2 * Math.PI * ((T % DAY) / DAY);
+    const ethgap = ethw != null ? clip(ethw - prevZ) : 0, ethgap1 = eth1 != null && h1 != null ? clip(eth1 - h1) : 0;
     const x = [
       prevZ,
       h1 ?? 0, h4 ?? 0, d1 ?? 0,
@@ -279,12 +290,14 @@ var NC = (() => {
       y ? dirOf(y) : 0,
       past.length >= 10 ? 2 * ups / past.length - 1 : 0,
       Math.sin(ang), Math.cos(ang), clv, volz, prevZ * volz, regime, prevZ * regime, round,
+      ethw ?? 0, ethgap, eth1 ?? 0, ethgap1,
     ];
     const raw = {
       prev: w ? w.c / w.o - 1 : null, h1: ret(candles, T, 3600), h4: ret(candles, T, 4 * 3600), d1: ret(candles, T, DAY),
       alts: ar.length >= 4 ? ar.reduce((p, q) => p + q, 0) / ar.length : null, gold: ret(others[GOLD], T, DAY),
       yday: y ? y.c / y.o - 1 : null, ups, past: past.length,
       clv: w && w.h != null ? clv : null, volx, regx, lvl,
+      ethw: ret(others.ETH, T, size), eth1: ret(others.ETH, T, 3600),
     };
     return { x: [1, ...x], sig, raw };
   }
@@ -387,6 +400,18 @@ var NC = (() => {
     return Phi((Math.log(price / ref) + drift) / s);
   }
 
+  // Where price is likely to be at time `end`: a middle guess and a range that holds about 2 times in 3.
+  // The model's tilt only counts until this window ends; beyond that it is a plain random walk.
+  function targets(p0, price, now, T, size, sig, end) {
+    const tau = end - now;
+    if (!(price > 0) || !(tau > 0) || !(sig > 0)) return null;
+    const q = Math.min(0.99, Math.max(0.01, p0));
+    const rate = PhiInv(q) * sig * Math.sqrt(size / STEP) / size;
+    const tilt = rate * Math.min(tau, Math.max(0, T + size - now));
+    const s = sig * Math.sqrt(tau / STEP);
+    return { end, tau, mid: price * Math.exp(tilt), lo: price * Math.exp(tilt - s), hi: price * Math.exp(tilt + s), up: Phi(tilt / s) };
+  }
+
   function wilson(wins, n) {
     if (!n) return [0, 1];
     const z = 1.96, p = wins / n, d = 1 + z * z / n;
@@ -415,7 +440,7 @@ var NC = (() => {
   }
 
   return { DAY, STEP, LOOKBACK, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
-    backtest, nowModel, liveProb, wilson, agreement, feeCents, trade, Phi, PhiInv };
+    backtest, nowModel, liveProb, targets, wilson, agreement, feeCents, trade, Phi, PhiInv };
 })();
 </script>
 
@@ -664,6 +689,7 @@ var NC = (() => {
       ? `Right now: ${pp(pl)} up (${signed(live - cur.ref)} so far).` : '';
     const fs = flowShare();
     $('flowLine').textContent = fs != null && elapsed >= 30 ? `Buyers took ${Math.round(fs * 100)}% of the trading volume so far this window.` : '';
+    renderTargets();
     $('refLine').textContent = `Counting from ${money(cur.ref)}, where Coinbase stood when the window opened.`;
 
     // Kalshi prices
@@ -685,6 +711,26 @@ var NC = (() => {
     else { kind = 'no'; title = 'No edge at these prices'; detail = `${base} Kalshi's price already covers it. ${proof}`; }
     box.className = `verdict ${kind}`;
     box.replaceChildren(el('strong', '', title), el('span', '', detail));
+  }
+
+  function renderTargets() {
+    const box = $('targets');
+    if (!box) return;
+    box.replaceChildren();
+    if (!cur || cur.none || !live) return;
+    const now = nowSec(), winEnd = cur.T + size, hourEnd = Math.floor(now / 3600) * 3600 + 3600;
+    const rows = [[size === 900 ? 'End of this 15 minutes' : 'End of this hour', winEnd]];
+    if (hourEnd !== winEnd) rows.push(['End of the hour', hourEnd]);
+    rows.push(['One hour from now', now + 3600]);
+    for (const [label, end] of rows) {
+      const t = NC.targets(cur.p0, live, now, cur.T, size, cur.sig, end);
+      if (!t) continue;
+      const d = el('div', 'trow');
+      const head = el('div', 'split');
+      head.append(el('span', '', `${label} · ${clock(end)}`), el('b', tone(t.mid >= live ? 1 : -1), money(t.mid)));
+      d.append(head, el('small', 'muted', `Likely range ${money(t.lo)} to ${money(t.hi)}. ${Math.round(100 * Math.max(t.up, 1 - t.up))}% ${t.up >= 0.5 ? 'above' : 'below'} the current price.`));
+      box.append(d);
+    }
   }
 
   // ---------- log of the app's own calls ----------
@@ -778,6 +824,7 @@ var NC = (() => {
     drawChart(then);
     renderMarkets();
     renderExtras();
+    renderTargets();
 
     // inputs
     const list = $('inputs');
@@ -796,6 +843,7 @@ var NC = (() => {
         clv: [`Where the ${span} just before closed`, r.clv == null ? 'No data' : `${Math.round((r.clv + 1) * 50)}% of the way up its range`],
         vol: [`Trading volume, ${span} just before`, r.volx ? `${r.volx.toFixed(1)}× the usual` : 'No data'],
         regime: ['Volatility vs. the past week', r.regx ? `${r.regx.toFixed(1)}× the usual` : 'No data'],
+        eth: ['Ethereum, last hour', r.eth1 == null ? 'Still loading' : `${pc(r.eth1)} (Bitcoin ${pc(r.h1)})`],
         round: ['Nearest $1,000 price level', r.lvl ? money(r.lvl) : 'No data'],
       };
       for (const p of [...cur.push].sort((a, b) => Math.abs(b.c) - Math.abs(a.c))) {
