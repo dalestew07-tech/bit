@@ -101,6 +101,7 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <div class="lines">
         <p id="p0line"></p>
         <p id="pLine"></p>
+        <p id="flowLine"></p>
         <p class="muted" id="refLine"></p>
       </div>
       <div class="bet">
@@ -183,7 +184,9 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
 var NC = (() => {
   const DAY = 86400, STEP = 900, LOOKBACK = 14;
   const ALTS = ['ETH', 'SOL', 'XRP', 'DOGE', 'ADA', 'AVAX', 'LINK', 'LTC'], GOLD = 'PAXG';
-  const FEATURES = ['prev', 'h1', 'h4', 'd1', 'alts', 'catch', 'gold', 'yday', 'days'];
+  const FEATURES = ['prev', 'h1', 'h4', 'd1', 'alts', 'catch', 'gold', 'yday', 'days', 'hour_s', 'hour_c', 'clv', 'volz', 'prevvol', 'regime', 'prevreg', 'round'];
+  const GROUPS = { prev: ['prev'], h1: ['h1'], h4: ['h4'], d1: ['d1'], alts: ['alts'], catch: ['catch'], gold: ['gold'], yday: ['yday'], days: ['days'],
+    hour: ['hour_s', 'hour_c'], clv: ['clv'], vol: ['volz', 'prevvol'], regime: ['regime', 'prevreg'], round: ['round'] };
   const dirOf = w => (w.c >= w.o ? 1 : -1); // a tie counts as up, like Kalshi's "at least"
   const clip = (v, a = 3) => Math.max(-a, Math.min(a, v));
   const sigmoid = x => 1 / (1 + Math.exp(-x));
@@ -196,7 +199,13 @@ var NC = (() => {
     for (const [t, c] of candles) {
       if (t % size) continue;
       const last = candles.get(t + size - STEP);
-      if (last) out.set(t, { o: c.o, c: last.c });
+      if (!last) continue;
+      let h = -Infinity, l = Infinity, v = 0;
+      for (let k = 0; k < size; k += STEP) {
+        const x = candles.get(t + k);
+        if (x && x.h != null) { h = Math.max(h, x.h); l = Math.min(l, x.l); v += x.v; }
+      }
+      out.set(t, { o: c.o, c: last.c, h: isFinite(h) ? h : undefined, l: isFinite(l) ? l : undefined, v: v || undefined });
     }
     return out;
   }
@@ -214,15 +223,15 @@ var NC = (() => {
     return null;
   }
   const ret = (m, t, span) => { const a = fill(m, t), b = fill(m, t - span); return a && b ? a / b - 1 : null; };
-  // Typical size of a 15-minute move over the last 24 hours.
-  function vol(m, T) {
+  // Typical size of a 15-minute move over the last n candles (96 = 24 hours).
+  function vol(m, T, n = 96) {
     if (!m) return null;
-    let s2 = 0, n = 0;
-    for (let i = 1; i <= 96; i++) {
+    let s2 = 0, k = 0;
+    for (let i = 1; i <= n; i++) {
       const a = m.get(T - i * STEP), b = m.get(T - (i + 1) * STEP);
-      if (a && b) { const r = Math.log(a.c / b.c); s2 += r * r; n++; }
+      if (a && b) { const r = Math.log(a.c / b.c); s2 += r * r; k++; }
     }
-    return n < 30 ? null : Math.sqrt(Math.max(s2 / n, 1e-12));
+    return k < n * 0.3 ? null : Math.sqrt(Math.max(s2 / k, 1e-12));
   }
   function pastDays(windows, T, count) {
     const out = [];
@@ -249,19 +258,33 @@ var NC = (() => {
     }
     const alts = az.length >= 4 ? az.reduce((p, q) => p + q, 0) / az.length : null;
     const sg = vol(others[GOLD], T), gold = zr(others[GOLD], DAY, sg && sg * Math.sqrt(96));
+    const prevZ = w ? clip(Math.log(w.c / w.o) / sw) : 0;
+    // where the last window closed inside its own range, -1 (at the low) to +1 (at the high)
+    const clv = w && w.h != null && w.h > w.l ? (2 * w.c - w.h - w.l) / (w.h - w.l) : 0;
+    let vs = 0, vn = 0;
+    for (let k = 2; k <= DAY / size + 1; k++) { const q = windows.get(T - k * size); if (q && q.v) { vs += q.v; vn++; } }
+    const volx = w && w.v && vn >= 4 ? w.v / (vs / vn) : null;
+    const volz = volx ? clip(Math.log(volx), 2) : 0;
+    const s7 = vol(candles, T, 672), regx = s7 ? sig / s7 : null;
+    const regime = regx ? clip(Math.log(regx), 1.5) : 0;
+    const px = priceAt(candles, T), lvl = px ? Math.round(px / 1000) * 1000 : null;
+    const round = px ? clip((lvl - px) / (px * sig)) : 0;
+    const ang = 2 * Math.PI * ((T % DAY) / DAY);
     const x = [
-      w ? clip(Math.log(w.c / w.o) / sw) : 0,
+      prevZ,
       h1 ?? 0, h4 ?? 0, d1 ?? 0,
       alts ?? 0,
       alts != null && h1 != null ? clip(alts - h1) : 0,
       gold ?? 0,
       y ? dirOf(y) : 0,
       past.length >= 10 ? 2 * ups / past.length - 1 : 0,
+      Math.sin(ang), Math.cos(ang), clv, volz, prevZ * volz, regime, prevZ * regime, round,
     ];
     const raw = {
       prev: w ? w.c / w.o - 1 : null, h1: ret(candles, T, 3600), h4: ret(candles, T, 4 * 3600), d1: ret(candles, T, DAY),
       alts: ar.length >= 4 ? ar.reduce((p, q) => p + q, 0) / ar.length : null, gold: ret(others[GOLD], T, DAY),
       yday: y ? y.c / y.o - 1 : null, ups, past: past.length,
+      clv: w && w.h != null ? clv : null, volx, regx, lvl,
     };
     return { x: [1, ...x], sig, raw };
   }
@@ -350,7 +373,8 @@ var NC = (() => {
     const f = features(candles, windows, T, size, others);
     if (!f || !w) return null;
     const p0 = predict(w, f.x);
-    const push = FEATURES.map((k, i) => ({ k, c: w[i + 1] * f.x[i + 1], z: f.x[i + 1], raw: f.raw[k] }));
+    const part = n => { const i = FEATURES.indexOf(n) + 1; return w[i] * f.x[i]; };
+    const push = Object.entries(GROUPS).map(([k, ks]) => ({ k, c: ks.reduce((a, n) => a + part(n), 0) }));
     return { T, p0, sig: f.sig, raw: f.raw, push, ref: priceAt(candles, T) };
   }
   // Random-walk chance of finishing up, given how far price has already moved and how much time is left.
@@ -398,7 +422,7 @@ var NC = (() => {
 <script>
 (() => {
   const { DAY, STEP } = NC;
-  const DAYS = 45, CACHE = 'nc-candles-v1';
+  const DAYS = 45, CACHE = 'nc-candles-v2';
   const $ = id => document.getElementById(id);
   const nowSec = () => Math.floor(Date.now() / 1000);
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -410,7 +434,7 @@ var NC = (() => {
   let othersBusy = false, lastOthers = 0, touched = false;
   let size = 900, live = null, yday = null, ydayAt = 0, loaded = false, busy = false, failed = false;
   let showAll = false, shownWindow = 0, lastTry = 0, record = null, recordKey = '', chartState = null, picked = null, cur = null;
-  let log = [];
+  let log = [], flow = { T: 0, buy: 0, sell: 0 };
   try { if (localStorage.getItem('nc-size') === '3600') size = 3600; } catch {}
   try { log = JSON.parse(localStorage.getItem('nc-log') || '[]'); } catch {}
 
@@ -451,8 +475,10 @@ var NC = (() => {
       const started = Date.now();
       await Promise.all(chunks.slice(i, i + 3).map(async ([a, b]) => {
         const rows = await getJSON(`/candles?granularity=900&start=${iso(a)}&end=${iso(b)}`, product);
-        for (const [t, , , open, close] of rows) {
-          if (Number(t) + STEP <= nowSec()) got.set(Number(t), { o: Number(open), c: Number(close) });
+        for (const row of rows) {
+          const [t, , , open, close] = row;
+          if (Number(t) + STEP <= nowSec()) got.set(Number(t), product === 'BTC-USD'
+            ? { o: Number(open), c: Number(close), l: Number(row[1]), h: Number(row[2]), v: Number(row[5]) } : { o: Number(open), c: Number(close) });
         }
         if (label && !loaded) $('statusText').textContent = `Loading ${label} prices… ${Math.round(100 * ++done / chunks.length)}%`;
       }));
@@ -465,13 +491,13 @@ var NC = (() => {
   function restore(sym, map) {
     try {
       const min = nowSec() - DAYS * DAY;
-      for (const [t, o, c] of JSON.parse(localStorage.getItem(cacheKey(sym)) || '[]')) {
-        if (t >= min) map.set(Number(t), { o: Number(o), c: Number(c) });
+      for (const [t, o, c, h, l, v] of JSON.parse(localStorage.getItem(cacheKey(sym)) || '[]')) {
+        if (t >= min) map.set(Number(t), h == null ? { o: Number(o), c: Number(c) } : { o: Number(o), c: Number(c), h: Number(h), l: Number(l), v: Number(v) });
       }
     } catch {}
   }
   function save(sym, map) {
-    try { localStorage.setItem(cacheKey(sym), JSON.stringify([...map].map(([t, v]) => [t, v.o, v.c]))); } catch {}
+    try { localStorage.setItem(cacheKey(sym), JSON.stringify([...map].map(([t, v]) => [t, v.o, v.c, v.h, v.l, v.v]))); } catch {}
   }
   async function syncCandles(sym = 'BTC', map = candles) {
     const newest = Math.floor(nowSec() / STEP) * STEP - STEP;
@@ -558,7 +584,12 @@ var NC = (() => {
       let m; try { m = JSON.parse(e.data); } catch { return; }
       if (m.type !== 'ticker' || !(Number(m.price) > 0)) return;
       const sym = String(m.product_id || 'BTC-USD').replace('-USD', '');
-      if (sym === 'BTC') live = Number(m.price); else lives[sym] = Number(m.price);
+      if (sym === 'BTC') {
+        live = Number(m.price);
+        const T = currentWindow(), q = Number(m.last_size);
+        if (flow.T !== T) flow = { T, buy: 0, sell: 0 };
+        if (q > 0) { if (m.side === 'buy') flow.buy += q; else if (m.side === 'sell') flow.sell += q; }
+      } else lives[sym] = Number(m.price);
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; tick(); });
     };
     ws.onclose = () => setTimeout(connect, Math.min(15000, 1000 * 2 ** wsTry++));
@@ -607,6 +638,7 @@ var NC = (() => {
     if (!cur || cur.none || !live) return null;
     return NC.liveProb(cur.p0, cur.ref, live, cur.T + size - nowSec(), size, cur.sig);
   }
+  const flowShare = () => (flow.T === currentWindow() && flow.buy + flow.sell > 0 ? flow.buy / (flow.buy + flow.sell) : null);
   const kalshiNow = () => {
     const k = ext.kalshi;
     return size === 900 && k && cur && Math.abs(k.close - (cur.T + size)) <= 60 ? k : null;
@@ -620,7 +652,7 @@ var NC = (() => {
     if (cur.none) {
       $('call').textContent = '…'; $('call').className = 'big flat';
       $('p0line').textContent = candles.has(T - STEP) ? 'Not enough history to build a model yet.' : 'Waiting for the last candle to close.';
-      $('pLine').textContent = ''; $('refLine').textContent = '';
+      $('pLine').textContent = ''; $('refLine').textContent = ''; $('flowLine').textContent = '';
       $('verdict').className = 'verdict'; $('verdict').replaceChildren();
       return;
     }
@@ -630,6 +662,8 @@ var NC = (() => {
     $('p0line').textContent = `At the start: ${pp(cur.p0)} up, ${pp(1 - cur.p0)} down.`;
     $('pLine').textContent = elapsed >= 20 && pl != null
       ? `Right now: ${pp(pl)} up (${signed(live - cur.ref)} so far).` : '';
+    const fs = flowShare();
+    $('flowLine').textContent = fs != null && elapsed >= 30 ? `Buyers took ${Math.round(fs * 100)}% of the trading volume so far this window.` : '';
     $('refLine').textContent = `Counting from ${money(cur.ref)}, where Coinbase stood when the window opened.`;
 
     // Kalshi prices
@@ -660,7 +694,7 @@ var NC = (() => {
     const now = nowSec(), k = `${size}:${cur.T}`;
     let dirty = false, e = log.find(x => x.k === k);
     if (!e) { e = { k, T: cur.T, size, p0: cur.p0, late: null, res: null, book: ext.book ?? null }; log.push(e); dirty = true; }
-    if (e.late == null && now - cur.T >= 0.66 * size && live) { const v = liveP(); if (v != null) { e.late = v; dirty = true; } }
+    if (e.late == null && now - cur.T >= 0.66 * size && live) { const v = liveP(); if (v != null) { e.late = v; e.flow = flowShare(); dirty = true; } }
     for (const x of log) {
       if (x.res != null || x.T + x.size > now) continue;
       const o = candles.get(x.T), c = candles.get(x.T + x.size - STEP);
@@ -758,6 +792,11 @@ var NC = (() => {
         gold: ['Gold (PAXG), 24 hours', r.gold == null ? 'Not available' : pc(r.gold)],
         yday: ['Yesterday, same window', r.yday == null ? 'No data' : `Moved ${pc(r.yday)}`],
         days: [`Past ${NC.LOOKBACK} days, same window`, `${r.ups} up, ${r.past - r.ups} down`],
+        hour: ['Time of day', clock(cur.T)],
+        clv: [`Where the ${span} just before closed`, r.clv == null ? 'No data' : `${Math.round((r.clv + 1) * 50)}% of the way up its range`],
+        vol: [`Trading volume, ${span} just before`, r.volx ? `${r.volx.toFixed(1)}× the usual` : 'No data'],
+        regime: ['Volatility vs. the past week', r.regx ? `${r.regx.toFixed(1)}× the usual` : 'No data'],
+        round: ['Nearest $1,000 price level', r.lvl ? money(r.lvl) : 'No data'],
       };
       for (const p of [...cur.push].sort((a, b) => Math.abs(b.c) - Math.abs(a.c))) {
         const d = p.c > 0.005 ? 1 : p.c < -0.005 ? -1 : 0;
