@@ -1,0 +1,8 @@
+{
+  "rewrites": [
+    { "source": "/cb/:path*", "destination": "https://api.exchange.coinbase.com/:path*" },
+    { "source": "/kr/:path*", "destination": "https://api.kraken.com/:path*" },
+    { "source": "/bs/:path*", "destination": "https://www.bitstamp.net/:path*" },
+    { "source": "/ka/:path*", "destination": "https://api.elections.kalshi.com/:path*" }
+  ]
+}
