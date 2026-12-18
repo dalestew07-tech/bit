@@ -77,6 +77,7 @@ th,td{padding:7px 0;border-top:1px solid var(--grid)}
 th:nth-child(n+2),td:nth-child(n+2){text-align:right}
 .more{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--ring);border-radius:10px;background:none;font-size:14px}
 footer{color:var(--ink2);font-size:13px;padding:4px 2px}
+.card h3{font-size:14px;margin:14px 0 6px}.pat{width:100%;height:auto;display:block}.pat text{fill:var(--ink2);font-size:9px}
 .trow{padding:10px 0;border-top:1px solid var(--line,#8884)}.trow:first-child{border-top:0}.trow b{font-size:20px}.trow small{display:block;margin-top:2px}
 </style>
 </head>
@@ -119,6 +120,24 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <h2>Where price is headed</h2>
       <div id="targets"></div>
       <p class="muted">Middle guess, and a range price lands in about 2 times out of 3. The tilt comes from the model's call and only lasts until this window ends. After that it is a coin flip, so the middle guess is just the current price.</p>
+    </section>
+
+    <section class="card" aria-label="Within the hour">
+      <h2>Within the hour · Kalshi strikes</h2>
+      <p id="hrLine"></p>
+      <p class="muted" id="hrSub"></p>
+      <table class="mk">
+        <thead><tr><th>Above</th><th>Model</th><th>Kalshi Yes</th><th>Best buy</th></tr></thead>
+        <tbody id="hrRows"></tbody>
+      </table>
+      <p class="muted" id="hrNote"></p>
+    </section>
+
+    <section class="card" aria-label="Longer-term outlook">
+      <h2>Longer-term outlook</h2>
+      <p class="muted" id="longStatus">Loading daily prices for Bitcoin, Ethereum, the other coins and gold…</p>
+      <div id="longRows"></div>
+      <p class="muted">Uses about 10 months of daily prices: Bitcoin's own trend, Ethereum, eight other coins (how many are rising, whether they lead or lag Bitcoin), gold, volatility and how stretched price is. Re-tested every week on days it had not seen. Lean is for Bitcoin finishing above where today opened (midnight UTC, which is 4 PM in Portland). Over days, price is mostly random, so even a good lean here is slim.</p>
     </section>
 
     <section class="card">
@@ -166,6 +185,21 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
         <tbody id="rows"></tbody>
       </table>
       <button type="button" class="more" id="more"></button>
+    </section>
+
+    <section class="card" aria-label="Patterns">
+      <h2>Patterns</h2>
+      <p class="muted" id="patNote"></p>
+      <h3>Hour of day (your time)</h3>
+      <p class="muted" style="margin:0">Share of hours that went up</p>
+      <div id="patUp"></div>
+      <p class="muted" style="margin:10px 0 0">Average size of the hour's move</p>
+      <div id="patMove"></div>
+      <h3>After streaks</h3>
+      <table class="mk"><thead><tr><th>Before</th><th>Next hour up</th><th>Times</th></tr></thead><tbody id="patStreak"></tbody></table>
+      <h3>Most similar past hours</h3>
+      <p id="patSim"></p>
+      <p class="muted" id="patSimNote"></p>
     </section>
 
     <section class="card">
@@ -439,7 +473,151 @@ var NC = (() => {
     return opts.length ? opts.sort((a, b) => b.edge - a.edge)[0] : null;
   }
 
-  return { DAY, STEP, LOOKBACK, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
+  // ---------- hour-ahead strikes and patterns ----------
+  // Chance Bitcoin finishes above strike K when `tau` seconds remain, from the model's chance of up (p0) for the window.
+  // Half normal, half fat-tailed (t with 4 degrees of freedom), because Bitcoin has more big moves than a bell curve says.
+  function strikeProb(p0, K, price, tau, size, sig) {
+    if (!(K > 0) || !(price > 0)) return null;
+    if (!(tau > 0)) return price >= K ? 1 : 0;
+    const q = Math.min(0.99, Math.max(0.01, p0));
+    const s = sig * Math.sqrt(tau / STEP);
+    const z = (Math.log(price / K) + PhiInv(q) * sig * Math.sqrt(size / STEP) * (tau / size)) / s;
+    const t = z * Math.SQRT2, u = t / Math.sqrt(1 + t * t / 4), ft = 0.5 + 0.375 * u * (1 - u * u / 12);
+    return Math.min(0.995, Math.max(0.005, 0.5 * Phi(z) + 0.5 * ft));
+  }
+  // Up-rate and average move for each hour of the day (hour numbers come from `hourOf`, so the caller picks the time zone).
+  function hourStats(candles, hourOf) {
+    const w = buildWindows(candles, 3600), out = Array.from({ length: 24 }, () => ({ n: 0, up: 0, abs: 0 }));
+    for (const [t, x] of w) {
+      if (!candles.has(t + 3600 - STEP)) continue;
+      const h = out[hourOf(t)], r = Math.log(x.c / x.o);
+      h.n++; if (r > 0) h.up++; h.abs += Math.abs(r);
+    }
+    return out.map(h => ({ n: h.n, up: h.n ? h.up / h.n : null, abs: h.n ? h.abs / h.n : null }));
+  }
+  // What the next hour did after 1, 2 or 3 hours in a row going the same way.
+  function streaks(candles) {
+    const w = buildWindows(candles, 3600), ts = [...w.keys()].sort((a, b) => a - b), res = [];
+    for (const dir of [1, -1]) for (const k of [1, 2, 3]) {
+      let n = 0, up = 0;
+      for (const t of ts) {
+        const nx = w.get(t + 3600);
+        if (!nx || !candles.has(t + 3600 * 2 - STEP)) continue;
+        let ok = true;
+        for (let j = 0; j < k && ok; j++) { const q = w.get(t - j * 3600); ok = !!q && dirOf(q) === dir; }
+        if (ok) { n++; if (nx.c >= nx.o) up++; }
+      }
+      res.push({ dir, k, n, up: n ? up / n : null });
+    }
+    return res;
+  }
+  // The past hours that looked most like this one (same inputs the model uses), and what they did next.
+  function similar(candles, now, others, k = 40) {
+    const size = 3600, windows = buildWindows(candles, size), T = Math.floor(now / size) * size;
+    const cur = features(candles, windows, T, size, others);
+    if (!cur) return null;
+    let first = Infinity;
+    for (const t of candles.keys()) if (t < first) first = t;
+    const rows = [];
+    for (const t of [...windows.keys()].sort((a, b) => a - b)) {
+      if (t + size > T - size || t - (LOOKBACK + 1) * DAY < first || !candles.has(t + size - STEP)) continue;
+      const f = features(candles, windows, t, size, others), w = windows.get(t);
+      if (f) rows.push({ T: t, x: f.x, ret: w.c / w.o - 1 });
+    }
+    if (rows.length < 100) return null;
+    const d = cur.x.length, mean = new Array(d).fill(0), sd = new Array(d).fill(0);
+    for (const r of rows) for (let j = 1; j < d; j++) mean[j] += r.x[j] / rows.length;
+    for (const r of rows) for (let j = 1; j < d; j++) sd[j] += (r.x[j] - mean[j]) ** 2 / rows.length;
+    for (let j = 1; j < d; j++) sd[j] = Math.sqrt(sd[j]) || 1;
+    const dist = r => { let a = 0; for (let j = 1; j < d; j++) a += ((r.x[j] - cur.x[j]) / sd[j]) ** 2; return a; };
+    const near = rows.map(r => ({ r, d: dist(r) })).sort((a, b) => a.d - b.d).slice(0, k).map(o => o.r);
+    const ups = near.filter(r => r.ret > 0).length;
+    return { n: near.length, up: ups / near.length, avg: near.reduce((a, r) => a + r.ret, 0) / near.length,
+      base: rows.filter(r => r.ret > 0).length / rows.length, examples: near.slice(0, 5).map(r => ({ T: r.T, ret: r.ret })) };
+  }
+
+  // ---------- longer-term outlook (daily candles, 1 / 3 / 7 days ahead) ----------
+  // maps: {BTC, ETH, SOL, ..., PAXG}, each Map(dayStart -> {o, c}). All features use only days that had closed before T.
+  const LONG_FEATURES = ['r1', 'r3', 'r7', 'r14', 'r30', 'alt7', 'alt30', 'breadth', 'rel7', 'eth3', 'eth7', 'ethgap', 'gold7', 'gold30', 'regime', 'dev30', 'range30', 'dow_s', 'dow_c'];
+  const LONG_GROUPS = { trend: ['r1', 'r3', 'r7', 'r14', 'r30'], alts: ['alt7', 'alt30', 'breadth', 'rel7'], eth: ['eth3', 'eth7', 'ethgap'], gold: ['gold7', 'gold30'],
+    vol: ['regime'], stretch: ['dev30', 'range30'], weekday: ['dow_s', 'dow_c'] };
+  const LONG_H = [1, 3, 7];
+  const dc = (m, t) => (m && m.get(t) ? m.get(t).c : null);
+  function dvol(m, T, n) {
+    if (!m) return null;
+    let s2 = 0, k = 0;
+    for (let i = 1; i <= n; i++) {
+      const a = dc(m, T - i * DAY), b = dc(m, T - (i + 1) * DAY);
+      if (a && b) { const r = Math.log(a / b); s2 += r * r; k++; }
+    }
+    return k < n * 0.7 ? null : Math.sqrt(Math.max(s2 / k, 1e-10));
+  }
+  function dret(m, T, k) { const a = dc(m, T - DAY), b = dc(m, T - DAY - k * DAY); return a && b ? Math.log(a / b) : null; }
+  function longFeatures(maps, T) {
+    const btc = maps.BTC, sd = dvol(btc, T, 30);
+    if (!sd) return null;
+    const z = (m, k, s) => { const r = dret(m, T, k); return r == null || !s ? null : clip(r / (s * Math.sqrt(k))); };
+    const r1 = z(btc, 1, sd), r3 = z(btc, 3, sd), r7 = z(btc, 7, sd), r14 = z(btc, 14, sd), r30 = z(btc, 30, sd);
+    if (r1 == null || r3 == null || r7 == null || r14 == null || r30 == null) return null;
+    const a7 = [], a30 = [], rel = [];
+    for (const a of ALTS) {
+      const m = maps[a], s = dvol(m, T, 30);
+      const x7 = z(m, 7, s), x30 = z(m, 30, s);
+      if (x7 != null && x30 != null) { a7.push(x7); a30.push(x30); const raw = dret(m, T, 7), rb = dret(btc, T, 7); rel.push(raw - rb); }
+    }
+    const have = a7.length >= 4, avg = v => v.reduce((p, q) => p + q, 0) / v.length;
+    const breadth = have ? 2 * a7.filter(v => v > 0).length / a7.length - 1 : 0;
+    const rel7 = have ? clip(avg(rel) / (sd * Math.sqrt(7))) : 0;
+    const se = dvol(maps.ETH, T, 30), eth3 = z(maps.ETH, 3, se), eth7 = z(maps.ETH, 7, se);
+    const ethgap = eth7 != null ? clip(eth7 - r7) : 0;
+    const sg = dvol(maps[GOLD], T, 30), g7 = z(maps[GOLD], 7, sg), g30 = z(maps[GOLD], 30, sg);
+    const s7 = dvol(btc, T, 7), regime = s7 ? clip(Math.log(s7 / sd), 1.5) : 0;
+    let sum = 0, n = 0, hi = -Infinity, lo = Infinity;
+    for (let i = 1; i <= 30; i++) { const c = dc(btc, T - i * DAY); if (c) { sum += c; n++; hi = Math.max(hi, c); lo = Math.min(lo, c); } }
+    const last = dc(btc, T - DAY);
+    if (n < 25) return null;
+    const dev30 = clip(Math.log(last / (sum / n)) / (sd * Math.sqrt(30)));
+    const range30 = hi > lo ? (2 * last - hi - lo) / (hi - lo) : 0;
+    const ang = 2 * Math.PI * (Math.floor(T / DAY) % 7) / 7;
+    const x = [r1, r3, r7, r14, r30, have ? avg(a7) : 0, have ? avg(a30) : 0, breadth, rel7, eth3 ?? 0, eth7 ?? 0, ethgap, g7 ?? 0, g30 ?? 0, regime, dev30, range30, Math.sin(ang), Math.cos(ang)];
+    const raw = { r1: dret(btc, T, 1), r3: dret(btc, T, 3), r7: dret(btc, T, 7), r30: dret(btc, T, 30), alt7: have ? avg(rel) + dret(btc, T, 7) : null,
+      breadth: have ? a7.filter(v => v > 0).length + '/' + a7.length : null, eth7: dret(maps.ETH, T, 7), gold7: dret(maps[GOLD], T, 7), regx: s7 ? s7 / sd : null,
+      dev: Math.exp(dev30 * sd * Math.sqrt(30)) - 1 };
+    return { x: [1, ...x], sd, raw };
+  }
+  function longBacktest(maps, h, now) {
+    const btc = maps.BTC, keys = [...btc.keys()].sort((a, b) => a - b);
+    const last = keys[keys.length - 1], rows = [];
+    for (const T of keys) {
+      const end = dc(btc, T + (h - 1) * DAY), open = dc(btc, T - DAY);
+      if (!end || !open) continue;
+      const f = longFeatures(maps, T);
+      if (f) rows.push({ T, x: f.x, y: end >= open ? 1 : 0 });
+    }
+    const r = { h, n: 0, wins: 0, ups: 0, conf: { n: 0, wins: 0 }, rows: rows.length, w: null, last };
+    const min = 70;
+    if (rows.length < min + 20) return r;
+    let w = null;
+    for (let i = min; i < rows.length; i++) {
+      if (!w || (i - min) % 7 === 0) w = fit(rows.filter(q => q.T + h * DAY <= rows[i].T), 30);
+      const p = predict(w, rows[i].x), hit = (p >= 0.5) === (rows[i].y === 1);
+      r.n++; if (hit) r.wins++; if (rows[i].y) r.ups++;
+      if (Math.abs(p - 0.5) >= 0.05) { r.conf.n++; if (hit) r.conf.wins++; }
+    }
+    r.w = fit(rows.filter(q => q.T + h * DAY <= now), 30);
+    return r;
+  }
+  // The long-term lean for the h days starting at today's UTC midnight T.
+  function longNow(maps, T, h, w) {
+    const f = longFeatures(maps, T);
+    if (!f || !w) return null;
+    const p0 = predict(w, f.x);
+    const part = n => { const i = LONG_FEATURES.indexOf(n) + 1; return w[i] * f.x[i]; };
+    const push = Object.entries(LONG_GROUPS).map(([k, ks]) => ({ k, c: ks.reduce((a, n) => a + part(n), 0) }));
+    return { T, h, p0, sd: f.sd, raw: f.raw, push, ref: dc(maps.BTC, T - DAY) };
+  }
+
+  return { DAY, STEP, LOOKBACK, LONG_H, strikeProb, hourStats, streaks, similar, longFeatures, longBacktest, longNow, dvol, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
     backtest, nowModel, liveProb, targets, wilson, agreement, feeCents, trade, Phi, PhiInv };
 })();
 </script>
@@ -569,6 +747,17 @@ var NC = (() => {
     const bid = c(m.yes_bid_dollars, m.yes_bid), ask = c(m.yes_ask_dollars, m.yes_ask);
     ext.kalshi = { close: Date.parse(m.close_time) / 1000, strike: Number(m.floor_strike) || null, up: ask, dn: bid != null ? 100 - bid : null };
   }
+  const KALSHI_H = '/trade-api/v2/markets?series_ticker=KXBTCD&status=open&limit=1000';
+  function parseHourly(d) {
+    const now = Date.now(), ms = (d.markets || []).filter(m => Date.parse(m.close_time) > now);
+    if (!ms.length) { ext.hourly = null; return; }
+    const close = Math.min(...ms.map(m => Date.parse(m.close_time))), c = (dollars, cents) => (dollars != null ? Math.round(Number(dollars) * 100) : cents);
+    const rows = ms.filter(m => Date.parse(m.close_time) === close).map(m => {
+      const k = Number(m.floor_strike) || Number(((m.ticker || '').match(/-T([\d.]+)$/) || [])[1]);
+      return { k, ya: c(m.yes_ask_dollars, m.yes_ask), yb: c(m.yes_bid_dollars, m.yes_bid) };
+    }).filter(r => r.k > 0).sort((a, b) => a.k - b.k);
+    ext.hourly = rows.length ? { close: close / 1000, rows } : null;
+  }
   async function syncExtras() {
     const jobs = [
       getAny('https://api.kraken.com/0/public/Ticker?pair=XBTUSD', '/kr/0/public/Ticker?pair=XBTUSD').then(d => { ext.kraken = Number(Object.values(d.result)[0].c[0]); }),
@@ -578,9 +767,10 @@ var NC = (() => {
         if (a + b > 0) ext.book = b / (a + b);
       }),
       getAny('https://api.elections.kalshi.com' + KALSHI, '/ka' + KALSHI).then(parseKalshi),
+      getAny('https://api.elections.kalshi.com' + KALSHI_H, '/ka' + KALSHI_H).then(parseHourly),
     ].map(p => p.catch(() => {}));
     await Promise.all(jobs);
-    renderExtras(); renderCall();
+    renderExtras(); renderCall(); renderHourly();
   }
 
   // ---------- live feed (WebSocket) ----------
@@ -656,6 +846,165 @@ var NC = (() => {
     if (text != null) node.textContent = text;
     return node;
   };
+
+  // ---------- within the hour ----------
+  const hourly = { key: '', rec: null, cur: null, sim: null, hours: null, streaks: null };
+  function updateHourly() {
+    if (!loaded) return;
+    const now = nowSec(), Th = Math.floor(now / 3600) * 3600;
+    if (!candles.has(Th - STEP)) return;
+    const nO = SYMS.filter(x => others[x].size).length, key = `${Th}:${nO}`;
+    if (key === hourly.key) return;
+    hourly.key = key;
+    try {
+      const rec = NC.backtest(candles, 3600, now, others), windows = NC.buildWindows(candles, 3600);
+      hourly.rec = rec;
+      hourly.cur = rec.w ? NC.nowModel(candles, windows, Th, 3600, others, rec.w) : null;
+      hourly.sim = NC.similar(candles, now, others);
+      hourly.hours = NC.hourStats(candles, t => new Date(t * 1000).getHours());
+      hourly.streaks = NC.streaks(candles);
+    } catch (e) { hourly.cur = null; }
+    renderHourly(); renderPatterns();
+  }
+  function renderHourly() {
+    const rows = $('hrRows');
+    if (!rows) return;
+    const cur = hourly.cur, now = nowSec();
+    rows.replaceChildren();
+    if (!cur || !live) { $('hrLine').textContent = 'Building the hourly model…'; $('hrSub').textContent = ''; $('hrNote').textContent = ''; return; }
+    const kh = ext.hourly && ext.hourly.close > now ? ext.hourly : null;
+    const E = kh ? kh.close : Math.floor(now / 3600) * 3600 + 3600, tau = E - now;
+    const p = NC.liveProb(cur.p0, cur.ref, live, tau, 3600, cur.sig), tg = NC.targets(cur.p0, live, now, cur.T, 3600, cur.sig, E);
+    if (p == null || !tg) { $('hrLine').textContent = 'Waiting for the next hour.'; return; }
+    const dir = p >= 0.5 ? 1 : -1;
+    $('hrLine').textContent = `Ends ${clock(E)} · ${dir > 0 ? '▲ UP' : '▼ DOWN'} ${Math.round(100 * Math.max(p, 1 - p))}% vs. the hour's open of ${money(cur.ref)}`;
+    $('hrSub').textContent = `Target at ${clock(E)}: ${money(tg.mid)}, likely range ${money(tg.lo)} to ${money(tg.hi)}. ${Math.floor(tau / 60)} min left.`;
+    let list;
+    if (kh) {
+      list = [...kh.rows].sort((a, b) => Math.abs(a.k - live) - Math.abs(b.k - live)).slice(0, 9).sort((a, b) => b.k - a.k);
+    } else {
+      const base = Math.round(live / 100) * 100;
+      list = [4, 3, 2, 1, 0, -1, -2, -3, -4].map(i => ({ k: base + i * 100, ya: null, yb: null }));
+    }
+    for (const r of list) {
+      const pa = NC.strikeProb(cur.p0, r.k, live, tau, 3600, cur.sig), tr = r.ya != null && r.yb != null ? NC.trade(pa, r.ya, 100 - r.yb) : null;
+      const tx = el('td', '', tr ? `${tr.name === 'UP' ? 'Yes' : 'No'} ${tr.cents}¢ ${tr.edge >= 0 ? '+' : '−'}${Math.abs(tr.edge).toFixed(1)}¢` : '–');
+      if (tr && tr.edge >= 3) tx.className = 'up';
+      const tr_ = el('tr');
+      tr_.append(el('td', '', money(r.k)), el('td', '', `${Math.round(pa * 100)}%`), el('td', '', r.ya != null ? `${r.ya}¢` : '–'), tx);
+      rows.append(tr_);
+    }
+    $('hrNote').textContent = (kh ? "Kalshi's hourly 'above' prices, read from Kalshi. " : "Couldn't load Kalshi's hourly prices, so only the model's odds show. ")
+      + "Model is the chance Bitcoin ends above that strike. Best buy is the better side after Kalshi's fee; +3¢ or more is worth a look. Kalshi settles on the average of the last minute of the CF index, not one price, so a strike within a few dollars of the price is close to a coin flip either way.";
+  }
+
+  // ---------- patterns ----------
+  function barChart(box, vals, opt) {
+    const W = 360, H = 92, L = 22, B = 14, n = vals.length, bw = (W - L) / n, ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.setAttribute('class', 'pat'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', opt.label);
+    const mk = (t, a, txt) => { const e = document.createElementNS(ns, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; svg.append(e); return e; };
+    const y = v => 4 + (H - B - 8) * (1 - (v - opt.min) / (opt.max - opt.min));
+    mk('line', { x1: L, x2: W, y1: y(opt.mid), y2: y(opt.mid), stroke: 'var(--axis)', 'stroke-width': 1 });
+    for (const b of opt.band || []) mk('line', { x1: L, x2: W, y1: y(b), y2: y(b), stroke: 'var(--grid)', 'stroke-width': 1, 'stroke-dasharray': '3 3' });
+    mk('text', { x: 0, y: y(opt.max) + 3 }, opt.maxLabel); mk('text', { x: 0, y: y(opt.min) + 3 }, opt.minLabel);
+    vals.forEach((v, i) => {
+      if (v == null) return;
+      const x = L + i * bw + 1, y0 = y(opt.mid), y1 = y(v);
+      mk('rect', { x, y: Math.min(y0, y1), width: Math.max(1, bw - 2), height: Math.max(1, Math.abs(y1 - y0)), rx: 1.5, fill: opt.color(v, i), opacity: i === opt.now ? 1 : 0.75 });
+      if (i === opt.now) mk('rect', { x: x - 1, y: H - B - 2, width: bw, height: 2, fill: 'var(--blue)' });
+    });
+    for (const h of [0, 6, 12, 18]) mk('text', { x: L + h * bw, y: H - 2 }, h === 0 ? '12a' : h === 12 ? '12p' : String(h % 12) + (h < 12 ? 'a' : 'p'));
+    box.replaceChildren(svg);
+  }
+  function renderPatterns() {
+    if (!$('patUp') || !hourly.hours) return;
+    const hs = hourly.hours, nowH = new Date().getHours();
+    const nAvg = hs.reduce((a, h) => a + h.n, 0) / 24, noise = nAvg ? 0.98 / Math.sqrt(nAvg) : 0.15;
+    $('patNote').textContent = `Based on the last ${Math.round(nAvg)} days of hourly candles. Each hour has only about ${Math.round(nAvg)} samples, so up-rates inside the dashed lines (${Math.round(50 - noise * 100)}% to ${Math.round(50 + noise * 100)}%) are what pure chance produces. Blue mark is the hour you're in.`;
+    barChart($('patUp'), hs.map(h => (h.up == null ? null : h.up * 100)), { min: 25, max: 75, mid: 50, band: [50 - noise * 100, 50 + noise * 100], minLabel: '25%', maxLabel: '75%', now: nowH,
+      label: 'Share of hours that went up, by hour of day', color: v => (v >= 50 ? 'var(--up)' : 'var(--down)') });
+    const mx = Math.max(...hs.map(h => (h.abs || 0) * 100), 0.01);
+    barChart($('patMove'), hs.map(h => (h.abs == null ? null : h.abs * 100)), { min: 0, max: mx * 1.1, mid: 0, minLabel: '0%', maxLabel: mx.toFixed(2) + '%', now: nowH,
+      label: 'Average size of the hour\'s move, by hour of day', color: () => 'var(--blue)' });
+    const tb = $('patStreak'); tb.replaceChildren();
+    for (const r of hourly.streaks || []) {
+      const tr = el('tr'), band = 0.98 / Math.sqrt(Math.max(r.n, 1));
+      const inNoise = r.up != null && Math.abs(r.up - 0.5) <= band;
+      tr.append(el('td', '', `${r.k} ${r.dir > 0 ? 'up' : 'down'} in a row`), el('td', inNoise || r.up == null ? '' : tone(r.up - 0.5), r.up == null ? '–' : `${(r.up * 100).toFixed(0)}%${inNoise ? ' (chance)' : ''}`), el('td', '', String(r.n)));
+      tb.append(tr);
+    }
+    const sm = hourly.sim;
+    if (sm) {
+      $('patSim').textContent = `Of the ${sm.n} past hours that looked most like this one (same inputs as the model), ${Math.round(sm.up * 100)}% went up. Average move ${sm.avg >= 0 ? '+' : '−'}${Math.abs(sm.avg * 100).toFixed(2)}%. All hours: ${Math.round(sm.base * 100)}% up.`;
+      $('patSimNote').textContent = 'Closest matches: ' + sm.examples.map(e => `${new Date(e.T * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' })} (${e.ret >= 0 ? '+' : '−'}${Math.abs(e.ret * 100).toFixed(2)}%)`).join(', ') + '. With 40 matches the up-share is only trustworthy beyond about 66% or below 34%.';
+    } else { $('patSim').textContent = 'Not enough history yet.'; $('patSimNote').textContent = ''; }
+  }
+
+  // ---------- longer-term outlook ----------
+  const long = { maps: null, res: {}, at: 0, busy: false, err: false, shownDay: 0 };
+  const LONG_NAMES = { trend: 'Bitcoin trend', alts: 'Other coins', eth: 'Ethereum', gold: 'Gold', vol: 'Volatility', stretch: 'How stretched price is', weekday: 'Day of week' };
+  async function loadLong() {
+    if (long.busy || Date.now() - long.at < 30 * 60000) return;
+    long.busy = true;
+    try {
+      const to = Math.floor(nowSec() / DAY) * DAY, from = to - 299 * DAY, maps = {};
+      const syms = ['BTC', ...SYMS];
+      for (let i = 0; i < syms.length; i += 3) {
+        const started = Date.now();
+        await Promise.all(syms.slice(i, i + 3).map(async sym => {
+          try {
+            const rows = await getJSON(`/candles?granularity=86400&start=${iso(from)}&end=${iso(to)}`, `${sym}-USD`);
+            const m = new Map();
+            for (const row of rows) { const t = Number(row[0]); if (t + DAY <= nowSec() && t % DAY === 0) m.set(t, { o: Number(row[3]), c: Number(row[4]) }); }
+            maps[sym] = m;
+          } catch (e) { if (sym === 'BTC') throw e; }
+        }));
+        await sleep(Math.max(0, 450 - (Date.now() - started)));
+      }
+      const T = to, res = {};
+      for (const h of NC.LONG_H) {
+        const bt = NC.longBacktest(maps, h, nowSec());
+        res[h] = { bt, now: NC.longNow(maps, T, h, bt.w) };
+        await sleep(0); // let the page breathe between the heavy steps
+      }
+      long.maps = maps; long.res = res; long.T = T; long.at = Date.now(); long.err = false;
+    } catch (e) { long.err = !long.maps; long.at = Date.now() - 25 * 60000; }
+    finally { long.busy = false; renderLong(); }
+  }
+  function renderLong() {
+    const box = $('longRows'), st = $('longStatus');
+    if (!box) return;
+    if (!long.maps) { st.hidden = false; st.textContent = long.err ? "Couldn't load daily prices. It will try again." : 'Loading daily prices for Bitcoin, Ethereum, the other coins and gold…'; box.replaceChildren(); return; }
+    st.hidden = true;
+    const now = nowSec(), px = live ?? NC.priceAt(candles, Math.floor(now / STEP) * STEP);
+    const kids = [];
+    for (const h of NC.LONG_H) {
+      const r = long.res[h], m = r && r.now;
+      if (!m || !px) continue;
+      const E = long.T + h * DAY, tau = E - now;
+      if (tau <= 0) continue;
+      const sig = m.sd / Math.sqrt(DAY / STEP);
+      const p = NC.liveProb(m.p0, m.ref, px, tau, h * DAY, sig), tg = NC.targets(m.p0, px, now, long.T, h * DAY, sig, E);
+      if (p == null || !tg) continue;
+      const dir = p >= 0.5 ? 1 : -1, bt = r.bt;
+      const when = h === 1 ? 'Next 24 hours' : `Next ${h} days`;
+      const row = el('div', 'trow');
+      const head = el('div', 'split');
+      head.append(el('span', '', `${when} · until ${dayName(E)}, ${clock(E)}`), el('b', tone(dir), `${dir > 0 ? '▲ UP' : '▼ DOWN'} ${Math.round(100 * Math.max(p, 1 - p))}%`));
+      row.append(head, el('small', 'muted', `Target ${money(tg.mid)}, likely range ${money(tg.lo)} to ${money(tg.hi)}.`));
+      const drivers = [...m.push].sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).slice(0, 3).filter(d => Math.abs(d.c) >= 0.02)
+        .map(d => `${LONG_NAMES[d.k]} ${d.c > 0 ? '▲' : '▼'}`).join(', ');
+      if (drivers) row.append(el('small', 'muted', `Main pushes: ${drivers}.`));
+      if (bt.n >= 30) {
+        const acc = bt.wins / bt.n, base = Math.max(bt.ups, bt.n - bt.ups) / bt.n, z = (acc - base) / Math.sqrt(0.25 / (bt.n / h));
+        const verdict = z >= 2 ? 'Beat plain guessing' : acc > base ? 'Slightly ahead of guessing, not proven' : 'Not better than plain guessing';
+        row.append(el('small', 'muted', `Tested on ${bt.n} past days: right ${(100 * acc).toFixed(0)}% (always picking the common side: ${(100 * base).toFixed(0)}%). ${verdict}.`));
+      } else row.append(el('small', 'muted', 'Not enough history to test this one yet.'));
+      kids.push(row);
+    }
+    box.replaceChildren(...kids);
+  }
 
   // ---------- the call ----------
   const currentWindow = () => Math.floor(nowSec() / size) * size;
@@ -987,7 +1336,9 @@ var NC = (() => {
     const boundary = Math.floor(nowSec() / STEP) * STEP;
     if (!candles.has(boundary - STEP) && nowSec() - lastTry >= 5) refresh(false);
   }, 1000);
-  setInterval(() => { if (document.visibilityState === 'visible') { refresh(false); syncExtras(); } }, 10000);
+  setInterval(() => { if (document.visibilityState === 'visible') { refresh(false); syncExtras(); loadLong(); } }, 10000);
+  setInterval(() => { if (loaded && long.maps) renderLong(); }, 1000);
+  setInterval(() => { if (loaded) { updateHourly(); renderHourly(); } }, 1000);
 
   restore('BTC', candles);
   for (const x of SYMS) restore(x, others[x]);
@@ -995,6 +1346,7 @@ var NC = (() => {
   refresh(true);
   syncExtras();
   connect();
+  setTimeout(loadLong, 1500);
 })();
 </script>
 </body>
