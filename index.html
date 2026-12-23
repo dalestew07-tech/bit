@@ -264,6 +264,16 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
       <p class="muted" id="patSimNote"></p>
     </section>
 
+    <section data-tab="data" class="card" aria-label="What your saved data says">
+      <h2>What your saved data says</h2>
+      <p id="lnMain">Loading your collector…</p>
+      <table id="lnTable" hidden><thead><tr><th>Newest windows, unseen</th><th>Right</th><th>Error</th></tr></thead><tbody id="lnRows"></tbody></table>
+      <p id="lnLive" style="margin-top:10px"></p>
+      <p id="lnMoney"></p>
+      <div class="alertrow"><button type="button" id="copyBtn">Copy report</button><span class="muted" id="copyNote">Paste it to Claude to tune the app further.</span></div>
+      <textarea id="copyBox" hidden readonly rows="6" style="width:100%;margin-top:10px;font-size:12px" aria-label="Report text"></textarea>
+    </section>
+
     <section data-tab="data" class="card">
       <h2>How often the model has been right</h2>
       <div class="tiles">
@@ -538,8 +548,8 @@ var NC = (() => {
     return x;
   }
   // Logistic regression with a pull toward zero, so weak inputs stay near zero.
-  function fit(rows, lam = 10) {
-    const d = rows[0].x.length, w = new Array(d).fill(0);
+  function fit(rows, lam = 10, start = null) {
+    const d = rows[0].x.length, w = start ? [...start] : new Array(d).fill(0);
     for (let it = 0; it < 10; it++) {
       const g = new Array(d).fill(0), H = Array.from({ length: d }, () => new Array(d).fill(0));
       for (const r of rows) {
@@ -589,6 +599,19 @@ var NC = (() => {
   }
   const applyCal = (cal, p) => (cal ? sigmoid(cal.a + cal.b * logit(p)) : p);
 
+  // Versions of the model that compete: how much history to use, and how hard to pull weak inputs toward zero. The last one is a plain coin flip.
+  const SPECS = [{ days: 0, lam: 30 }, { days: 0, lam: 100 }, { days: 0, lam: 300 }, { days: 15, lam: 100 }, null];
+  function mixer(per) {
+    const L = SPECS.map(() => 0), last = SPECS.map(() => null);
+    let W = null;
+    return {
+      refit(rows) { W = SPECS.map((sp, k) => (sp ? (last[k] = fit(sp.days ? rows.slice(-sp.days * per) : rows, sp.lam, last[k])) : rows[0].x.map(() => 0))); },
+      share() { const m = Math.min(...L), a = L.map(l => Math.exp(m - l)), t = a.reduce((x, y) => x + y, 0); return a.map(x => x / t); },
+      weights() { const a = this.share(); return W[0].map((_, j) => W.reduce((t, w, k) => t + a[k] * w[j], 0)); },
+      score(x, y) { W.forEach((w, k) => { const q = Math.min(0.999, Math.max(0.001, predict(w, x))); L[k] = L[k] * 0.9995 - Math.log(y ? q : 1 - q); }); },
+      first: x => predict(W[0], x),
+    };
+  }
   const BUCKETS = [[0, 0.02], [0.02, 0.05], [0.05, 0.10], [0.10, 0.5]];
   // Walk-forward: every window is predicted by a model trained only on windows that had already ended.
   function backtest(candles, size, now, others = {}) {
@@ -605,23 +628,26 @@ var NC = (() => {
       loss: 0, rows: rows.length, w: null, from: rows.length ? rows[0].T : 0, to: rows.length ? rows[rows.length - 1].T : 0 };
     if (rows.length < 40) return r;
     const slot = (Math.floor(now / size) * size) % DAY, per = Math.max(1, Math.round(DAY / size));
-    const min = Math.min(600, Math.floor(rows.length * 0.4));
-    let w = null;
+    const min = Math.min(600, Math.floor(rows.length * 0.4)), mix = mixer(per);
+    r.old = { wins: 0, loss: 0 };
     for (let i = min; i < rows.length; i++) {
-      if (!w || (i - min) % per === 0) w = fit(rows.slice(0, i));
-      const p = predict(w, rows[i].x), hit = (p >= 0.5) === (rows[i].y === 1), c = Math.abs(p - 0.5);
+      if ((i - min) % per === 0) { mix.refit(rows.slice(0, i)); }
+      const p = predict(mix.weights(), rows[i].x), y = rows[i].y, hit = (p >= 0.5) === (y === 1), c = Math.abs(p - 0.5), po = mix.first(rows[i].x);
+      mix.score(rows[i].x, y); // learn from this result only after predicting it
       r.n++; if (hit) r.wins++;
-      r.loss += -Math.log(rows[i].y ? p : 1 - p);
-      r.pairs.push([p, rows[i].y, rows[i].T, rows[i].sig]);
+      if ((po >= 0.5) === (y === 1)) r.old.wins++;
+      r.old.loss += -Math.log(y ? po : 1 - po);
+      r.loss += -Math.log(y ? p : 1 - p);
+      r.pairs.push([p, y, rows[i].T, rows[i].sig]);
       if (c >= 0.05) { r.conf.n++; if (hit) r.conf.wins++; }
       if (rows[i].T % DAY === slot) { r.slot.n++; if (hit) r.slot.wins++; }
       const b = r.buckets.find(b => c >= b.lo && c < b.hi) || r.buckets[3];
       b.n++; if (hit) b.wins++;
     }
-    r.loss = r.n ? r.loss / r.n : 0;
-    r.w = fit(rows);
+    r.loss = r.n ? r.loss / r.n : 0; r.old.loss = r.n ? r.old.loss / r.n : 0;
+    mix.refit(rows);
+    r.w = mix.weights(); r.share = mix.share();
     r.pairs = r.pairs.slice(-2500);
-    r.cal = fitCal(r.pairs);
     return r;
   }
 
@@ -691,7 +717,54 @@ var NC = (() => {
     return [1, logit(pModel), logit(Math.min(0.98, Math.max(0.02, kMid))), imb == null ? 0 : clip(2 * imb - 1, 1), prem];
   };
   const mean2 = (a, b) => (a > 0 && b > 0 ? (a + b) / 2 : a > 0 ? a : b > 0 ? b : null);
-  function stackRows(snaps, outcomes, pairs, candles) {
+  // Kalshi settles on a 60-second average of its own index. How a price now maps to that result is learned from the saved windows:
+  // count from Coinbase's open or from Kalshi's real strike (with the usual gap between the two), and how jumpy the rest of the window really is.
+  const PLAIN = { mode: 'strike', off: 0, k: 1, avg: 0 };
+  function tunedProb(tn, p0, open, strike, price, tau, sig) {
+    const byStrike = tn.mode !== 'open' || !(open > 0);
+    return liveProb(p0, byStrike ? strike : open, price + (byStrike ? tn.off : 0), Math.max(5, tau - tn.avg), 900, sig * tn.k);
+  }
+  const cutOf = rows => { const w = [...new Set(rows.map(r => r.C))].sort((a, b) => a - b); return { n: w.length, cut: w[Math.floor(w.length * 0.7)] }; };
+  const llOf = (rows, f) => rows.reduce((a, r) => { const p = Math.min(0.995, Math.max(0.005, f(r))); return a - Math.log(r.y ? p : 1 - p); }, 0) / rows.length;
+  function learnLive(rows) {
+    const { n, cut } = cutOf(rows), out = { tn: PLAIN, windows: n, changed: false, test: null };
+    if (n < 100) return out;
+    const tr = rows.filter(r => r.C < cut), te = rows.filter(r => r.C >= cut), seen = new Map();
+    for (const r of rows) if (r.open > 0) seen.set(r.C, r.strike - r.open);
+    const gap = keep => { const g = [...seen].filter(([C]) => keep(C)).slice(-200).map(x => x[1]).sort((a, b) => a - b); return g.length >= 20 ? g[g.length >> 1] : 0; };
+    const f = tn => r => tunedProb(tn, r.p0, r.open, r.strike, r.btc, r.tau, r.sig), off = gap(C => C < cut), cands = [];
+    for (const k of [0.6, 0.7, 0.85, 1, 1.2, 1.45, 1.75]) for (const avg of [0, 40]) for (const [mode, o] of [['strike', 0], ['strike', off], ['open', 0]]) cands.push({ mode, off: o, k, avg });
+    const best = cands.map(tn => ({ tn, l: llOf(tr, f(tn)) })).sort((a, b) => a.l - b.l)[0].tn;
+    out.test = { n: te.length, before: llOf(te, f(PLAIN)), after: llOf(te, f(best)) };
+    if (out.test.after < out.test.before - 0.001) { out.changed = true; out.tn = { ...best, off: best.off ? gap(() => true) : 0 }; out.tnTrain = best; }
+    return out;
+  }
+  // What buying at Kalshi's real saved prices would have earned. The minimum edge is picked on the older 70% and graded on the newest 30%.
+  function tradeTest(rows, prob) {
+    const { n, cut } = cutOf(rows), out = { windows: n, minEdge: 3, state: 'waiting', test: null };
+    if (n < 100) return out;
+    const run = (keep, min) => {
+      const done = new Set(), net = [];
+      let wins = 0;
+      for (const r of rows) {
+        if (!keep(r.C) || done.has(r.C)) continue;
+        const t = trade(prob(r), r.ask, 100 - r.bid);
+        if (!t || t.edge < min || t.cents < 10 || t.cents > 90) continue;
+        done.add(r.C);
+        const won = (t.name === 'UP') === (r.y === 1);
+        if (won) wins++;
+        net.push((won ? 100 : 0) - t.cents - t.fee);
+      }
+      const m = net.length ? net.reduce((a, b) => a + b, 0) / net.length : 0;
+      return { n: net.length, wins, each: m, se: net.length > 1 ? Math.sqrt(net.reduce((a, b) => a + (b - m) ** 2, 0) / (net.length - 1) / net.length) : 0 };
+    };
+    const opts = [3, 5, 8, 12].map(e => ({ e, r: run(C => C < cut, e) })).filter(o => o.r.n >= 15).sort((a, b) => b.r.each - a.r.each);
+    if (opts.length) out.minEdge = opts[0].e;
+    const t = out.test = run(C => C >= cut, out.minEdge);
+    out.state = t.n < 20 ? 'waiting' : t.n >= 30 && t.each > 1.64 * t.se ? 'proven' : t.each <= 0 ? 'losing' : 'unclear';
+    return out;
+  }
+  function stackRows(snaps, outcomes, pairs, candles, tn = PLAIN) {
     const res = new Map((outcomes || []).filter(o => o.result === 'yes' || o.result === 'no').map(o => [o.ticker, o.result === 'yes' ? 1 : 0]));
     const byT = new Map((pairs || []).filter(q => q[2] != null).map(q => [q[2], q]));
     const rows = [];
@@ -704,8 +777,8 @@ var NC = (() => {
       if (y == null) continue;
       const mid = (s.yes_bid + s.yes_ask) / 200;
       if (!(mid > 0)) continue;
-      const pm = liveProb(q[0], s.strike, s.btc, tau, 900, q[3]);
-      rows.push({ C, y, x: stackX(pm, mid, s.imb, mean2(Number(s.kraken), Number(s.bitstamp)), s.btc, q[3]) });
+      const open = candles ? priceAt(candles, T) : null, pm = tunedProb(tn, q[0], open, s.strike, s.btc, tau, q[3]);
+      rows.push({ C, y, pm, open, p0: q[0], sig: q[3], tau, strike: s.strike, btc: s.btc, bid: s.yes_bid, ask: s.yes_ask, x: stackX(pm, mid, s.imb, mean2(Number(s.kraken), Number(s.bitstamp)), s.btc, q[3]) });
     }
     return rows;
   }
@@ -718,9 +791,17 @@ var NC = (() => {
     const acc = f => test.filter(r => (f(r) >= 0.5) === (r.y === 1)).length / test.length;
     const fs = r => predict(wt, r.x), fm = r => sigmoid(r.x[1]), fk = r => sigmoid(r.x[2]);
     out.test = { n: test.length, windows: new Set(test.map(r => r.C)).size, ll: { stack: ll(fs), model: ll(fm), kalshi: ll(fk) }, acc: { stack: acc(fs), model: acc(fm), kalshi: acc(fk) } };
-    out.w = fit(rows, 15);
+    out.w = fit(rows, 15); out.wt = wt;
     out.use = out.test.ll.stack <= Math.min(out.test.ll.model, out.test.ll.kalshi) - 0.001;
     return out;
+  }
+  // Everything the collector teaches, in one go.
+  function learnAll(snaps, outcomes, pairs, candles) {
+    const live = learnLive(stackRows(snaps, outcomes, pairs, candles)), stack = stackFit(stackRows(snaps, outcomes, pairs, candles, live.tnTrain || live.tn));
+    const rows = stackRows(snaps, outcomes, pairs, candles, live.tnTrain || live.tn);
+    const money = tradeTest(rows, r => (stack.use ? predict(stack.wt, r.x) : r.pm));
+    if (stack.w) stack.w = fit(stackRows(snaps, outcomes, pairs, candles, live.tn), 15);
+    return { live, stack, money };
   }
   const stackProb = (st, pModel, kMid, imb, other, btc, sig) => (st && st.w ? predict(st.w, stackX(pModel, kMid, imb, other, btc, sig)) : null);
 
@@ -940,7 +1021,7 @@ var NC = (() => {
     return { T, h, p0, sd: f.sd, raw: f.raw, push, ref: dc(maps.BTC, T - DAY) };
   }
 
-  return { DAY, STEP, LOOKBACK, LONG_H, patternScan, hitByHour, spreadByHour, impliedMove, stackRows, stackFit, stackProb, mean2, fitCal, applyCal, strikeProb, hourStats, streaks, similar, longFeatures, longBacktest, longNow, dvol, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
+  return { learnAll, learnLive, tradeTest, tunedProb, DAY, STEP, LOOKBACK, LONG_H, patternScan, hitByHour, spreadByHour, impliedMove, stackRows, stackFit, stackProb, mean2, fitCal, applyCal, strikeProb, hourStats, streaks, similar, longFeatures, longBacktest, longNow, dvol, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
     backtest, nowModel, liveProb, targets, wilson, agreement, feeCents, trade, Phi, PhiInv };
 })();
 </script>
@@ -1410,7 +1491,7 @@ var NC = (() => {
     const hf = avg && here ? here / avg : null, pl = paperLedger(), lean = Math.max(p, 1 - p);
     const items = [
       ['Kalshi prices loaded or typed', !!(k || touched), k || touched ? 'yes' : 'no'],
-      ['Edge of 3¢ or more after the fee', !!(t && t.edge >= 3), t ? `${t.edge >= 0 ? '+' : '−'}${Math.abs(t.edge).toFixed(1)}¢` : '–'],
+      [`Edge of ${minEdge()}¢ or more after the fee`, !!(t && t.edge >= minEdge()), t ? `${t.edge >= 0 ? '+' : '−'}${Math.abs(t.edge).toFixed(1)}¢` : '–'],
       ['Contract priced 10¢ to 90¢', !!(t && t.cents >= 10 && t.cents <= 90), t ? `${t.cents}¢` : '–'],
       ['Model leans 55% or more', !!(t && lean >= 0.55 && (t.name === 'UP') === (p >= 0.5)), `${Math.round(lean * 100)}%`],
       ['At least 2 minutes left', left >= 120 && elapsed >= 20, `${Math.floor(left / 60)}m ${left % 60}s`],
@@ -1561,8 +1642,11 @@ var NC = (() => {
   const currentWindow = () => Math.floor(nowSec() / size) * size;
   function liveP() {
     if (!cur || cur.none || !live) return null;
-    return NC.liveProb(cur.p0, cur.ref, live, cur.T + size - nowSec(), size, cur.sig);
+    const tau = cur.T + size - nowSec(), k = size === 900 ? kalshiNow() : null, L = hist.learn;
+    if (L && L.live.changed && k && k.strike > 0 && tau > 0) return NC.tunedProb(L.live.tn, cur.p0, cur.ref, k.strike, live, tau, cur.sig);
+    return NC.liveProb(cur.p0, cur.ref, live, tau, size, cur.sig);
   }
+  const minEdge = () => (size === 900 && hist.learn ? hist.learn.money.minEdge : 3);
   const flowShare = () => (flow.T === currentWindow() && flow.buy + flow.sell > 0 ? flow.buy / (flow.buy + flow.sell) : null);
   const kalshiNow = () => {
     const k = ext.kalshi;
@@ -1619,8 +1703,10 @@ var NC = (() => {
       : `Untested live so far (${lr.n} of 50 windows logged).`;
     let kind = '', title, detail;
     const base = `The model puts ${t.name} at ${pp(t.p)}. You pay ${t.cents}¢ plus ${t.fee.toFixed(1)}¢ fee, so it needs ${(t.cents + t.fee).toFixed(1)}%.`;
-    if (t.edge >= 3) { kind = 'yes'; title = `Possible edge: ${t.name} at ${t.cents}¢`; detail = `${base} That is about +${t.edge.toFixed(1)}¢ per contract if the odds are right. ${proof}`; }
-    else if (t.edge > 0) { title = 'Too thin to trade'; detail = `${base} Only +${t.edge.toFixed(1)}¢ of edge, which one bad estimate wipes out. ${proof}`; }
+    const need = minEdge(), mt = size === 900 && hist.learn ? hist.learn.money : null;
+    if (t.edge >= need && mt && mt.state === 'losing') { kind = 'no'; title = `Skip: edges like this have been losing`; detail = `${base} The model sees +${t.edge.toFixed(1)}¢, but on your saved Kalshi prices trades like this lost ${Math.abs(mt.test.each).toFixed(1)}¢ each over ${mt.test.n} unseen trades.`; }
+    else if (t.edge >= need) { kind = 'yes'; title = `${mt && mt.state === 'proven' ? 'Tested edge' : 'Possible edge'}: ${t.name} at ${t.cents}¢`; detail = `${base} That is about +${t.edge.toFixed(1)}¢ per contract if the odds are right. ${mt && mt.test && mt.test.n >= 20 ? `On your saved Kalshi prices, ${mt.test.n} unseen trades like this made ${mt.test.each.toFixed(1)}¢ each${mt.state === 'proven' ? '.' : ', which could still be luck.'}` : proof}`; }
+    else if (t.edge > 0) { title = 'Too thin to trade'; detail = `${base} Only +${t.edge.toFixed(1)}¢ of edge, below the ${need}¢ this needs. ${proof}`; }
     else { kind = 'no'; title = 'No edge at these prices'; detail = `${base} Kalshi's price already covers it. ${proof}`; }
     box.className = `verdict ${kind}`;
     box.replaceChildren(el('strong', '', title), el('span', '', detail));
@@ -1652,12 +1738,12 @@ var NC = (() => {
     if (hist.busy || Date.now() - hist.at < 5 * 60000) return;
     hist.busy = true; hist.at = Date.now();
     try {
-      const r = await fetch('/api/history?days=30');
+      const r = await fetch('/api/history?days=27');
       if (!r.ok) throw new Error(String(r.status));
       const d = await r.json();
       if (!d || !Array.isArray(d.snaps)) throw new Error('bad');
       hist.data = d; hist.ok = true; hist.stackKey = '';
-    } catch (e) { hist.ok = !!hist.data; hist.status = hist.data ? hist.status : 'Collector not connected yet. See the setup steps.'; }
+    } catch (e) { hist.ok = !!hist.data; hist.status = hist.data ? hist.status : 'Collector not connected yet. See the setup steps.'; renderLearn(); }
     finally { hist.busy = false; updateStack(); }
   }
   function updateStack() {
@@ -1665,9 +1751,37 @@ var NC = (() => {
     const key = `${hist.at}:${record.pairs.length}:${record.from}`;
     if (key === hist.stackKey) return;
     hist.stackKey = key;
-    try { hist.stack = NC.stackFit(NC.stackRows(hist.data.snaps, hist.data.outcomes, record.pairs, candles)); } catch (e) { hist.stack = null; }
+    try { hist.learn = NC.learnAll(hist.data.snaps, hist.data.outcomes, record.pairs, candles); hist.stack = hist.learn.stack; } catch (e) { hist.learn = null; hist.stack = null; }
+    renderLearn();
   }
   // The model's odds blended with Kalshi's own price, the order book and the other exchanges. Null until it has proven itself.
+  function renderLearn() {
+    const L = hist.learn;
+    if (!L) { $('lnMain').textContent = hist.data ? 'Could not read the saved data.' : hist.status || 'Loading your collector…'; return; }
+    const w = L.live.windows, st = L.stack.test, m = L.money;
+    $('lnMain').textContent = w < 100 ? `${w} finished windows saved. It starts learning from them at 100.` : `Learned from ${w} finished Kalshi windows. It picks its settings on the older 70% and grades them on the newest 30%.`;
+    $('lnTable').hidden = !st;
+    if (st) $('lnRows').replaceChildren(...[['Kalshi\'s price', 'kalshi'], ['This model', 'model'], ['Both blended', 'stack']].map(([n, k]) => { const tr = el('tr'); tr.append(el('td', '', n), el('td', '', `${Math.round(st.acc[k] * 100)}%`), el('td', '', st.ll[k].toFixed(3))); return tr; }));
+    $('lnLive').textContent = !L.live.test ? '' : (st ? 'Lower error is better. ' : '') + (L.live.changed
+      ? `Live odds now ${L.live.tn.mode === 'strike' ? `count from Kalshi's own strike${Math.abs(L.live.tn.off) >= 1 ? `, allowing for its usual ${money(Math.abs(L.live.tn.off))} gap to Coinbase` : ''}` : "count from Coinbase's opening price"}. Error fell from ${L.live.test.before.toFixed(3)} to ${L.live.test.after.toFixed(3)} on unseen windows.`
+      : 'The live odds were already as good as the other settings it tried, so nothing changed there.');
+    $('lnMoney').textContent = !m.test ? '' : m.test.n < 20 ? `Trading at Kalshi's real prices: only ${m.test.n} unseen trades so far, too few to judge.`
+      : `Trading at Kalshi's real prices with ${m.minEdge}¢+ edges: ${m.test.n} unseen trades, ${m.test.wins} won, ${m.test.each >= 0 ? '+' : '−'}${Math.abs(m.test.each).toFixed(1)}¢ each after fees. ${m.state === 'proven' ? 'That is more than luck usually gives.' : m.state === 'losing' ? 'It lost money, so the app now tells you to skip these.' : 'Positive, but could still be luck.'}`;
+  }
+  function report() {
+    const L = hist.learn, r = record || {}, sp = spike.rec, f = (v, d = 4) => (v == null ? null : Number(v.toFixed(d)));
+    return JSON.stringify({ v: 1, at: new Date().toISOString(), size, days: Math.round(candles.size / 96),
+      direction: { n: r.n, right: r.wins, loss: f(r.loss), oldRight: r.old && r.old.wins, oldLoss: r.old && f(r.old.loss), leanHard: r.conf, buckets: r.buckets, share: r.share && r.share.map(x => f(x, 2)), cal: r.cal && [f(r.cal.a, 3), f(r.cal.b, 3)], w: r.w && r.w.map(x => f(x, 3)) },
+      collector: L ? { snaps: hist.data.snaps.length, results: hist.data.outcomes.length, live: L.live, blend: { use: L.stack.use, test: L.stack.test, w: L.stack.w && L.stack.w.map(x => f(x, 3)) }, money: L.money } : hist.status,
+      spike: sp && { n: sp.n, base: f(sp.base), warned: sp.warned, right: sp.right, big: sp.big },
+      lead: (spike.grid || []).map(g => ({ c: g.sym, z: g.all && f(g.all.z, 1), by: g.by.map(x => x && f(x.z, 1)) })), lead1m: spike.lead.map(x => ({ c: x.sym, z: f(x.z, 1), real: x.real })),
+      paper: paperLedger(), log: liveRecord() });
+  }
+  $('copyBtn').addEventListener('click', async () => {
+    const text = report();
+    try { await navigator.clipboard.writeText(text); $('copyNote').textContent = 'Copied. Paste it into the chat with Claude.'; }
+    catch { const b = $('copyBox'); b.hidden = false; b.value = text; b.focus(); b.select(); $('copyNote').textContent = 'Select all of this text and copy it.'; }
+  });
   function blendNow(pModel) {
     const st = hist.stack, k = kalshiNow();
     if (!st || !st.use || !k || k.up == null || k.dn == null || !live || !cur || cur.none) return null;
@@ -1686,8 +1800,8 @@ var NC = (() => {
     if (e.bet === undefined && size === 900 && now - cur.T >= 30 && live) {
       const kk = kalshiNow(), v = liveP();
       if (kk && kk.up != null && kk.dn != null && v != null) {
-        const t = NC.trade(v, kk.up, kk.dn);
-        e.bet = t && t.edge >= 3 ? { side: t.name, cents: t.cents, fee: Math.round(t.fee * 100) / 100, edge: Math.round(t.edge * 10) / 10 } : false;
+        const t = NC.trade(blendNow(v) ?? v, kk.up, kk.dn);
+        e.bet = t && t.edge >= minEdge() ? { side: t.name, cents: t.cents, fee: Math.round(t.fee * 100) / 100, edge: Math.round(t.edge * 10) / 10 } : false;
         dirty = true;
       }
     }
@@ -1842,12 +1956,11 @@ var NC = (() => {
     $('recAllN').textContent = `of ${record.n.toLocaleString('en-US')} calls`;
     $('recConf').textContent = rate(record.conf);
     $('recConfN').textContent = `of ${record.conf.n.toLocaleString('en-US')} calls`;
-    const cal = record && record.cal, pl = paperLedger();
-    $('tune').textContent = !cal || cal.n < 150 ? 'Self-tuning: still collecting enough past calls to check its own confidence.'
-      : `Self-tuning (from ${cal.n.toLocaleString()} past calls it never saw in advance): ${cal.b < 0.85 ? `the raw odds were overconfident, so they are now squeezed to ${Math.round(cal.b * 100)}% of their size` : cal.b > 1.15 ? `the raw odds were too timid, so they are stretched to ${Math.round(cal.b * 100)}%` : 'the raw odds were about right, so they are left alone'}${Math.abs(cal.a) >= 0.05 ? `, and nudged ${cal.a > 0 ? 'up' : 'down'} for a steady lean in the data` : ''}. It redoes this on every load.`;
+    const pl = paperLedger();
+    $('tune').textContent = !record.share ? '' : `Self-tuning: right now ${Math.round(100 * record.share[record.share.length - 1])}% of the model's say goes to "this is a coin flip", which keeps its odds from being overconfident. That share drops only if its calls keep proving right.`;
     $('paper').textContent = pl.n || pl.skipped
-      ? `Paper trading with Kalshi's real prices (only 3¢+ edges): ${pl.n} trade${pl.n === 1 ? '' : 's'}, ${pl.wins} won, ${pl.net >= 0 ? '+' : '−'}${Math.abs(pl.net).toFixed(0)}¢ per contract after fees. Skipped ${pl.skipped} windows with no edge. Settled against Coinbase, not Kalshi's index, so it's close but not exact.`
-      : 'Paper trading: starts logging when Kalshi prices load. It tracks what following the 3¢+ edges would have earned after fees, so you can see real results before risking money.';
+      ? `Paper trading with Kalshi's real prices (only when it saw enough edge): ${pl.n} trade${pl.n === 1 ? '' : 's'}, ${pl.wins} won, ${pl.net >= 0 ? '+' : '−'}${Math.abs(pl.net).toFixed(0)}¢ per contract after fees. Skipped ${pl.skipped} windows with no edge. Settled against Coinbase, not Kalshi's index, so it's close but not exact.`
+      : 'Paper trading: starts logging when Kalshi prices load. It tracks what following its edges would have earned after fees, so you can see real results before risking money.';
     $('recLive').textContent = lr.n ? rate({ wins: lr.right, n: lr.n }) : '–';
     $('recLiveN').textContent = lr.n ? `of ${lr.n} windows` : 'builds as you use it';
     $('bk').replaceChildren(...record.buckets.map(b => {
@@ -1858,7 +1971,7 @@ var NC = (() => {
     const [lo, hi] = NC.wilson(record.wins, record.n);
     const days = record.to ? Math.round((record.to - record.from) / DAY) : 0;
     $('recNote').textContent = record.n
-      ? `Replayed over about ${days} days. Each call used a model trained only on earlier windows. A coin gets 50%. Luck alone could put the true rate anywhere from ${(100 * lo).toFixed(1)}% to ${(100 * hi).toFixed(1)}%. ` +
+      ? `${record.old ? `Several versions of the model now compete and the better ones get more say: ${rate(record)} right, against ${rate({ wins: record.old.wins, n: record.n })} for the old version on the same windows. ` : ''}Replayed over about ${days} days. Each call used a model trained only on earlier windows. A coin gets 50%. Luck alone could put the true rate anywhere from ${(100 * lo).toFixed(1)}% to ${(100 * hi).toFixed(1)}%. ` +
         `At 50¢ you need 51.8% to cover Kalshi's fee. "Right now" odds use the price move so far, which can't be replayed here, so only your phone's log can test them` +
         (lr.lateN ? ` (${lr.lateRight} right of ${lr.lateN} so far).` : '.') +
         (size === 3600 ? " Kalshi's up/down market is the 15-minute one, so check what an hourly contract asks before using this view." : '')
