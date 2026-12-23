@@ -131,6 +131,19 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
       </div>
     </section>
 
+    <section data-tab="now" class="card" aria-label="Spike watch">
+      <h2>Spike watch</h2>
+      <p id="spMain">Loading…</p>
+      <p class="muted" id="spNote"></p>
+      <h3>Is another coin moving first?</h3>
+      <p id="spLead">Checking minute by minute…</p>
+      <p id="spTrial"></p>
+      <h3>Alerts</h3>
+      <div class="alertrow" style="margin-top:0"><button type="button" id="alertBtn">Alerts: off</button><span class="muted" id="alertNote"></span></div>
+      <div class="chips" id="moveChips" role="group" aria-label="Alert me when price moves by"></div>
+      <p class="muted" id="moveNote"></p>
+    </section>
+
     <section data-tab="now" class="card" aria-label="Trade check">
       <h2>Trade check</h2>
       <ul class="checks" id="checks"></ul>
@@ -161,17 +174,6 @@ body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
       <p class="muted">Uses about 10 months of daily prices: Bitcoin's own trend, Ethereum, eight other coins (how many are rising, whether they lead or lag Bitcoin), gold, volatility and how stretched price is. Re-tested every week on days it had not seen. Lean is for Bitcoin finishing above where today opened (midnight UTC, which is 4 PM in Portland). Over days, price is mostly random, so even a good lean here is slim.</p>
     </section>
 
-    <section data-tab="now" class="card" aria-label="Spike watch">
-      <h2>Spike watch</h2>
-      <p id="spMain">Loading…</p>
-      <p class="muted" id="spNote"></p>
-      <h3>Is another coin moving first?</h3>
-      <p id="spLead">Checking minute by minute…</p>
-      <h3>Alerts</h3>
-      <div class="alertrow" style="margin-top:0"><button type="button" id="alertBtn">Alerts: off</button><span class="muted" id="alertNote"></span></div>
-      <div class="chips" id="moveChips" role="group" aria-label="Alert me when price moves by"></div>
-      <p class="muted" id="moveNote"></p>
-    </section>
 
     <section data-tab="now" class="card">
       <h2>Now vs. this time yesterday</h2>
@@ -792,7 +794,8 @@ var NC = (() => {
     const fs = r => predict(wt, r.x), fm = r => sigmoid(r.x[1]), fk = r => sigmoid(r.x[2]);
     out.test = { n: test.length, windows: new Set(test.map(r => r.C)).size, ll: { stack: ll(fs), model: ll(fm), kalshi: ll(fk) }, acc: { stack: acc(fs), model: acc(fm), kalshi: acc(fk) } };
     out.w = fit(rows, 15); out.wt = wt;
-    out.use = out.test.ll.stack <= Math.min(out.test.ll.model, out.test.ll.kalshi) - 0.001;
+    out.use = out.test.ll.stack <= out.test.ll.model - 0.001 && out.test.ll.stack <= out.test.ll.kalshi + 0.001;
+    out.beats = out.test.ll.stack <= out.test.ll.kalshi - 0.003; // level with Kalshi is good odds, but no edge over it
     return out;
   }
   // Everything the collector teaches, in one go.
@@ -1285,7 +1288,7 @@ var NC = (() => {
     const f = spike.now, r = spike.rec;
     if (f && live) {
       const hot = f.p >= SP.WARN;
-      $('spMain').replaceChildren(el('b', hot ? 'warn' : '', hot ? '◆ Spike likely' : f.p >= 0.18 ? 'Spike risk is raised' : 'Calm'), ` until ${clock(f.T + STEP)}: ${Math.round(f.p * 100)}% chance of a big swing. Usual is about 10%. Big means ${money(f.big * live)} or more from low to high.`);
+      $('spMain').replaceChildren(el('b', hot ? 'warn' : '', hot ? '◆ Spike likely' : f.p >= 0.18 ? 'Spike risk is raised' : 'Calm'), ` until ${clock(f.T + STEP)}: ${Math.round(f.p * 100)}% chance of a big swing. Usual is about ${Math.round(100 * (r && r.base || 0.1))}%. Big means ${money(f.big * live)} or more from low to high.`);
       const pairs = record && size === STEP && record.pairs ? record.pairs.filter(p => r.warnedT.has(p[2])) : [], right = pairs.filter(p => (p[0] >= 0.5) === (p[1] > 0)).length;
       $('spNote').textContent = r && r.warned >= 10
         ? `Tested on the past ${Math.round(r.days)} days it hadn't seen: ${r.warned} warnings, ${Math.round(100 * r.right / r.warned)}% were followed by a big swing, against ${Math.round(100 * r.base)}% of all windows. It caught ${r.right} of ${r.big} big swings.${r.right / r.warned < 1.5 * r.base ? ' That is barely better than chance, so these warnings are switched off for now.' : pairs.length >= 30 ? ` Up or down was called right ${Math.round(100 * right / pairs.length)}% of the time in those windows, so treat it as "get ready", not as a side to buy.` : ' It says when, not which way.'}`
@@ -1295,6 +1298,28 @@ var NC = (() => {
     if (L.length) $('spLead').textContent = real.length
       ? `Right now, yes: ${real.slice(0, 3).map(x => `${x.sym} (Bitcoin went the same way next minute after ${x.right} of ${x.jumps} jumps)`).join(', ')}. You get a warning when one jumps first.`
       : `No. Over the last 5 hours none of ${L.length} coins has moved ahead of Bitcoin by a minute more than luck would. Closest is ${L[0].sym}.`;
+  }
+  let trial = [];
+  try { trial = JSON.parse(localStorage.getItem('nc-lead') || '[]'); } catch {}
+  function updateTrial() {
+    if (!spike.grid) return;
+    const T = Math.floor(nowSec() / STEP) * STEP, b = Math.floor(new Date(T * 1000).getHours() / 4), rows = spike.grid.filter(g => g.by[b] && g.by[b].real);
+    let dirty = false;
+    for (const x of trial) if (x.r == null && candles.has(x.T)) { const c = candles.get(x.T); x.r = c.c === c.o ? 0 : Math.sign(c.c - c.o) === x.d ? 1 : -1; dirty = true; }
+    const b0 = candles.get(T - 2 * STEP), b1 = candles.get(T - STEP);
+    for (const g of rows) {
+      const c0 = others[g.sym].get(T - 2 * STEP), c1 = others[g.sym].get(T - STEP), L = g.by[b];
+      if (!b0 || !b1 || !c0 || !c1 || nowSec() - T > 300 || trial.some(x => x.T === T && x.s === g.sym)) continue;
+      const e = Math.log(c1.c / c0.c) - L.beta * Math.log(b1.c / b0.c);
+      if (Math.abs(e) < 1.5 * L.sd) continue;
+      trial.push({ T, s: g.sym, d: e > 0 ? 1 : -1, r: null }); dirty = true;
+      if (alertsOn && live) showAlert('warn', `◆ ${g.sym} ${e > 0 ? 'JUMPED' : 'DROPPED'}`, `At this time of day Bitcoin's next 15 minutes went ${e > 0 ? 'up' : 'down'} after ${L.right} of ${L.jumps} of these`, { t: nowSec(), p: live, d: 0, h: 0 }, 3);
+    }
+    if (dirty) { trial = trial.slice(-300); try { localStorage.setItem('nc-lead', JSON.stringify(trial)); } catch {} }
+    const now = trial.filter(x => x.T === T), done = trial.filter(x => x.r), won = done.filter(x => x.r > 0).length;
+    $('spTrial').textContent = !rows.length && !done.length && !now.length ? '' : [
+      now.length ? `${now.map(x => `${x.s} just ${x.d > 0 ? 'jumped on its own: leans UP' : 'dropped on its own: leans DOWN'}`).join(', ')} until ${clock(T + STEP)}.` : rows.length ? `${rows.map(g => g.sym).join(', ')} has tended to lead Bitcoin by 15 minutes at this time of day. No signal right now.` : '',
+      done.length ? `Score on new windows: ${won} of ${done.length} right.` : rows.length ? 'On trial: no new results yet.' : ''].join(' ');
   }
   const BLOCKS = ['12–4a', '4–8a', '8a–12', '12–4p', '4–8p', '8p–12'];
   function renderLead() {
@@ -1496,6 +1521,7 @@ var NC = (() => {
       ['Model leans 55% or more', !!(t && lean >= 0.55 && (t.name === 'UP') === (p >= 0.5)), `${Math.round(lean * 100)}%`],
       ['At least 2 minutes left', left >= 120 && elapsed >= 20, `${Math.floor(left / 60)}m ${left % 60}s`],
       ['Enough movement this hour', hf == null ? null : hf >= 0.8, hf == null ? 'loading' : `${hf.toFixed(1)}× normal`],
+      ...(size === 900 ? [['Trade test beats luck', hist.learn && hist.learn.money.test ? hist.learn.money.state === 'proven' : null, hist.learn && hist.learn.money.test ? { proven: 'yes', losing: 'losing', unclear: 'not yet', waiting: 'too few' }[hist.learn.money.state] : 'loading']] : []),
       ['Paper trades positive after 50+', pl.n >= 50 && pl.net > 0, `${pl.n} trades, ${pl.net >= 0 ? '+' : '−'}${Math.abs(pl.net).toFixed(0)}¢`],
     ];
     ul.replaceChildren(...items.map(([label, ok, note]) => {
@@ -1669,12 +1695,13 @@ var NC = (() => {
     const st = hist.stack, kk0 = kalshiNow();
     $('blendLine').textContent = size !== 900 ? '' : !hist.data ? hist.status
       : !st || st.windows < 120 ? `Collector connected. ${st ? st.windows : 0} of 120 windows saved so far; the blend switches on after that if it tests better.`
-      : !st.use ? `Blend tested on ${st.test.windows} newest windows and did not beat the model or Kalshi alone (log-loss ${st.test.ll.stack.toFixed(3)} vs ${st.test.ll.model.toFixed(3)} and ${st.test.ll.kalshi.toFixed(3)}), so it stays off.`
-      : pb == null ? `Blend is ready and waiting for Kalshi's price. Beat both on ${st.test.windows} unseen windows.`
+      : !st.use ? `Blend tested on ${st.test.windows} newest windows and did worse than the model or Kalshi alone (log-loss ${st.test.ll.stack.toFixed(3)} vs ${st.test.ll.model.toFixed(3)} and ${st.test.ll.kalshi.toFixed(3)}), so it stays off.`
+      : pb == null ? `Blend is ready and waiting for Kalshi's price.`
       : `Blend ${Math.round(pb * 100)}% up (model ${Math.round(pModel * 100)}%, Kalshi ${Math.round(((kk0.up + 100 - kk0.dn) / 2))}%). On ${st.test.windows} unseen windows it was right ${Math.round(st.test.acc.stack * 100)}% vs ${Math.round(st.test.acc.model * 100)}% model-only and ${Math.round(st.test.acc.kalshi * 100)}% Kalshi-only.`;
-    $('call').textContent = `${dir > 0 ? '▲ UP' : '▼ DOWN'} ${Math.round(100 * Math.max(p, 1 - p))}%`;
-    $('call').className = `big ${tone(dir)}`;
-    $('p0line').textContent = `At the start: ${pp(cur.p0)} up, ${pp(1 - cur.p0)} down.`;
+    const even = Math.max(p, 1 - p) < 0.52;
+    $('call').textContent = even ? 'COIN FLIP' : `${dir > 0 ? '▲ UP' : '▼ DOWN'} ${Math.round(100 * Math.max(p, 1 - p))}%`;
+    $('call').className = even ? 'big flat' : `big ${tone(dir)}`;
+    $('p0line').textContent = record && record.n && record.share && record.share[record.share.length - 1] > 0.8 ? `At the start: a coin flip. On your real data the ${size === 900 ? '15-minute' : 'hourly'} starting call was right ${rate(record)} of ${record.n.toLocaleString('en-US')} times, so go by the price move and spike watch instead.` : `At the start: ${pp(cur.p0)} up, ${pp(1 - cur.p0)} down.`;
     $('pLine').textContent = elapsed >= 20 && pl != null
       ? `Right now: ${pp(pl)} up (${signed(live - cur.ref)} so far).` : '';
     const fs = flowShare();
@@ -1705,7 +1732,7 @@ var NC = (() => {
     const base = `The model puts ${t.name} at ${pp(t.p)}. You pay ${t.cents}¢ plus ${t.fee.toFixed(1)}¢ fee, so it needs ${(t.cents + t.fee).toFixed(1)}%.`;
     const need = minEdge(), mt = size === 900 && hist.learn ? hist.learn.money : null;
     if (t.edge >= need && mt && mt.state === 'losing') { kind = 'no'; title = `Skip: edges like this have been losing`; detail = `${base} The model sees +${t.edge.toFixed(1)}¢, but on your saved Kalshi prices trades like this lost ${Math.abs(mt.test.each).toFixed(1)}¢ each over ${mt.test.n} unseen trades.`; }
-    else if (t.edge >= need) { kind = 'yes'; title = `${mt && mt.state === 'proven' ? 'Tested edge' : 'Possible edge'}: ${t.name} at ${t.cents}¢`; detail = `${base} That is about +${t.edge.toFixed(1)}¢ per contract if the odds are right. ${mt && mt.test && mt.test.n >= 20 ? `On your saved Kalshi prices, ${mt.test.n} unseen trades like this made ${mt.test.each.toFixed(1)}¢ each${mt.state === 'proven' ? '.' : ', which could still be luck.'}` : proof}`; }
+    else if (t.edge >= need) { const ok = mt && mt.state === 'proven'; kind = ok ? 'yes' : ''; title = `${ok ? 'Tested edge' : 'Paper trade only'}: ${t.name} at ${t.cents}¢`; detail = `${base} That is about +${t.edge.toFixed(1)}¢ per contract if the odds are right. ${mt && mt.test && mt.test.n >= 20 ? `On your saved Kalshi prices, ${mt.test.n} unseen trades like this made ${mt.test.each.toFixed(1)}¢ each${mt.state === 'proven' ? '.' : ', which could still be luck.'}` : proof}`; }
     else if (t.edge > 0) { title = 'Too thin to trade'; detail = `${base} Only +${t.edge.toFixed(1)}¢ of edge, below the ${need}¢ this needs. ${proof}`; }
     else { kind = 'no'; title = 'No edge at these prices'; detail = `${base} Kalshi's price already covers it. ${proof}`; }
     box.className = `verdict ${kind}`;
@@ -1769,12 +1796,13 @@ var NC = (() => {
       : `Trading at Kalshi's real prices with ${m.minEdge}¢+ edges: ${m.test.n} unseen trades, ${m.test.wins} won, ${m.test.each >= 0 ? '+' : '−'}${Math.abs(m.test.each).toFixed(1)}¢ each after fees. ${m.state === 'proven' ? 'That is more than luck usually gives.' : m.state === 'losing' ? 'It lost money, so the app now tells you to skip these.' : 'Positive, but could still be luck.'}`;
   }
   function report() {
-    const L = hist.learn, r = record || {}, sp = spike.rec, f = (v, d = 4) => (v == null ? null : Number(v.toFixed(d)));
-    return JSON.stringify({ v: 1, at: new Date().toISOString(), size, days: Math.round(candles.size / 96),
+    const L = hist.learn, r = size === 900 && record ? record : NC.backtest(candles, 900, nowSec(), others), hr = size === 3600 && record ? record : NC.backtest(candles, 3600, nowSec(), others), sp = spike.rec, f = (v, d = 4) => (v == null ? null : Number(v.toFixed(d)));
+    return JSON.stringify({ v: 2, at: new Date().toISOString(), size, days: Math.round(candles.size / 96),
       direction: { n: r.n, right: r.wins, loss: f(r.loss), oldRight: r.old && r.old.wins, oldLoss: r.old && f(r.old.loss), leanHard: r.conf, buckets: r.buckets, share: r.share && r.share.map(x => f(x, 2)), cal: r.cal && [f(r.cal.a, 3), f(r.cal.b, 3)], w: r.w && r.w.map(x => f(x, 3)) },
+      hourly: { n: hr.n, right: hr.wins, loss: f(hr.loss), share: hr.share && hr.share.map(x => f(x, 2)) }, trial: { n: trial.filter(x => x.r).length, right: trial.filter(x => x.r > 0).length },
       collector: L ? { snaps: hist.data.snaps.length, results: hist.data.outcomes.length, live: L.live, blend: { use: L.stack.use, test: L.stack.test, w: L.stack.w && L.stack.w.map(x => f(x, 3)) }, money: L.money } : hist.status,
       spike: sp && { n: sp.n, base: f(sp.base), warned: sp.warned, right: sp.right, big: sp.big },
-      lead: (spike.grid || []).map(g => ({ c: g.sym, z: g.all && f(g.all.z, 1), by: g.by.map(x => x && f(x.z, 1)) })), lead1m: spike.lead.map(x => ({ c: x.sym, z: f(x.z, 1), real: x.real })),
+      lead: (spike.grid || []).map(g => ({ c: g.sym, z: g.all && f(g.all.z, 1), by: g.by.map(x => x && [f(x.z, 1), x.right, x.jumps, x.real ? 1 : 0]) })), lead1m: spike.lead.map(x => ({ c: x.sym, z: f(x.z, 1), real: x.real })),
       paper: paperLedger(), log: liveRecord() });
   }
   $('copyBtn').addEventListener('click', async () => {
@@ -2071,7 +2099,7 @@ var NC = (() => {
   }, 1000);
   setInterval(() => { if (document.visibilityState === 'visible') { refresh(false); syncExtras(); loadLong(); loadHistory(); } }, 10000);
   setInterval(() => { if (loaded && long.maps) renderLong(); }, 1000);
-  setInterval(() => { if (!loaded) return; updateSpike(); if (!othersBusy) renderLead(); if (document.visibilityState === 'visible' && !busy && !othersBusy) syncMinutes(); }, 1000);
+  setInterval(() => { if (!loaded) return; updateSpike(); if (!othersBusy) { renderLead(); updateTrial(); } if (document.visibilityState === 'visible' && !busy && !othersBusy) syncMinutes(); }, 1000);
   setInterval(() => { if (loaded) { updateHourly(); renderHourly(); } }, 1000);
 
   setAlertBtn();
