@@ -14,12 +14,12 @@
 :root{
   color-scheme:light;
   --page:#f9f9f9;--surface:#fff;--ink:#191919;--ink2:#666;--grid:#e7e7e7;--axis:#c2c2c2;--ring:rgba(11,11,11,.12);
-  --blue:#257de0;--up:#006c10;--up-wash:rgba(10,172,35,.13);--down:#b32b2c;--down-wash:rgba(220,60,61,.13);--flat-wash:rgba(128,128,128,.13);
+  --blue:#257de0;--orange:#c26a00;--warn:#8a5200;--up:#006c10;--up-wash:rgba(10,172,35,.13);--down:#b32b2c;--down-wash:rgba(220,60,61,.13);--flat-wash:rgba(128,128,128,.13);
 }
 @media (prefers-color-scheme:dark){:root{
   color-scheme:dark;
   --page:#0b0b0b;--surface:#191919;--ink:#efefef;--ink2:#9c9c9c;--grid:#303030;--axis:#474747;--ring:rgba(255,255,255,.12);
-  --blue:#338ced;--up:#53c556;--up-wash:rgba(10,172,35,.2);--down:#eb6263;--down-wash:rgba(220,60,61,.22);--flat-wash:rgba(160,160,160,.15);
+  --blue:#338ced;--orange:#d9822b;--warn:#f0b04a;--up:#53c556;--up-wash:rgba(10,172,35,.2);--down:#eb6263;--down-wash:rgba(220,60,61,.22);--flat-wash:rgba(160,160,160,.15);
 }}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
@@ -41,7 +41,10 @@ button:focus-visible,input:focus-visible{outline:2px solid var(--blue);outline-o
 .muted{color:var(--ink2);font-size:14px}
 .split{display:flex;justify-content:space-between;gap:4px 12px;flex-wrap:wrap;font-variant-numeric:tabular-nums}
 .big{font-size:38px;font-weight:700;line-height:1.05;margin:10px 0 4px;font-variant-numeric:tabular-nums}
-.up{color:var(--up)}.down{color:var(--down)}.flat{color:var(--ink2)}
+.up{color:var(--up)}.down{color:var(--down)}
+#alertBar{position:fixed;left:12px;right:12px;top:max(10px,env(safe-area-inset-top));z-index:50;padding:14px 16px;border-radius:14px;font-weight:700;font-size:17px;color:#fff;box-shadow:0 6px 24px rgba(0,0,0,.35);display:none}
+#alertBar.up{background:#0a7d1c}#alertBar.down{background:#c0392b}#alertBar.warn{background:#8a5200}#alertBar small{display:block;font-weight:500;font-size:13px;opacity:.9;margin-top:2px}
+.alertrow{display:flex;gap:10px;align-items:center;margin-top:10px}.alertrow button{font:inherit;padding:8px 12px;border-radius:10px;border:1px solid var(--grid);background:transparent;color:inherit}.flat{color:var(--ink2)}
 .lines{display:flex;flex-direction:column;gap:2px;font-variant-numeric:tabular-nums}
 .bet{margin-top:14px;padding-top:14px;border-top:1px solid var(--grid)}
 .kal{font-size:14px;color:var(--ink2);margin-bottom:8px}
@@ -77,8 +80,18 @@ th,td{padding:7px 0;border-top:1px solid var(--grid)}
 th:nth-child(n+2),td:nth-child(n+2){text-align:right}
 .more{width:100%;min-height:44px;margin-top:8px;border:1px solid var(--ring);border-radius:10px;background:none;font-size:14px}
 footer{color:var(--ink2);font-size:13px;padding:4px 2px}
+.checks{list-style:none;margin:0;padding:0}.checks li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px solid var(--grid);font-size:14px}.checks li:first-child{border-top:0}.checks b{flex:0 0 auto}
 .card h3{font-size:14px;margin:14px 0 6px}.pat{width:100%;height:auto;display:block}.pat text{fill:var(--ink2);font-size:9px}
 .trow{padding:10px 0;border-top:1px solid var(--line,#8884)}.trow:first-child{border-top:0}.trow b{font-size:20px}.trow small{display:block;margin-top:2px}
+#tabs{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;gap:4px;justify-content:center;padding:8px max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));background:var(--surface);border-top:1px solid var(--ring)}
+#tabs button{flex:1;max-width:130px;min-height:44px;border:0;border-radius:10px;background:none;color:var(--ink2);font-size:14px;font-weight:600}
+#tabs button[aria-selected="true"]{background:var(--ink);color:var(--surface)}
+body{padding-bottom:calc(88px + env(safe-area-inset-bottom,0px))!important}
+.card h2{letter-spacing:.01em}
+.warn{color:var(--warn)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}.chips button{min-height:36px;padding:0 12px;border:1px solid var(--ring);border-radius:999px;background:none;font-size:13px}.chips button[aria-pressed="true"]{background:var(--ink);color:var(--surface)}
+.key{display:inline-block;width:14px;height:3px;border-radius:2px;vertical-align:middle;margin-right:5px}
+#leadGrid{font-size:12px;table-layout:fixed}#leadGrid th,#leadGrid td{text-align:center;padding:7px 1px;font-size:12px}#leadGrid th:first-child,#leadGrid td:first-child{text-align:left}#leadGrid .now{font-weight:700;color:var(--ink)}#leadGrid .yes{background:var(--up-wash);font-weight:700}
 </style>
 </head>
 <body>
@@ -96,8 +109,9 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
     <button type="button" class="more" id="retry" hidden>Try again</button>
   </div>
 
+  <div id="alertBar" role="alert"></div>
   <div id="app" hidden style="display:contents">
-    <section class="card" aria-label="Current call">
+    <section data-tab="now" class="card" aria-label="Current call">
       <div class="split muted"><span id="windowLabel"></span><span id="countdown"></span></div>
       <div class="big" id="call" aria-live="polite"></div>
       <div class="lines">
@@ -117,13 +131,19 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       </div>
     </section>
 
-    <section class="card" aria-label="Price targets">
+    <section data-tab="now" class="card" aria-label="Trade check">
+      <h2>Trade check</h2>
+      <ul class="checks" id="checks"></ul>
+      <p id="checkVerdict"></p>
+    </section>
+
+    <section data-tab="now" class="card" aria-label="Price targets">
       <h2>Where price is headed</h2>
       <div id="targets"></div>
       <p class="muted">Middle guess, and a range price lands in about 2 times out of 3. The tilt comes from the model's call and only lasts until this window ends. After that it is a coin flip, so the middle guess is just the current price.</p>
     </section>
 
-    <section class="card" aria-label="Within the hour">
+    <section data-tab="hour" class="card" aria-label="Within the hour">
       <h2>Within the hour · Kalshi strikes</h2>
       <p id="hrLine"></p>
       <p class="muted" id="hrSub"></p>
@@ -134,14 +154,26 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <p class="muted" id="hrNote"></p>
     </section>
 
-    <section class="card" aria-label="Longer-term outlook">
+    <section data-tab="hour" class="card" aria-label="Longer-term outlook">
       <h2>Longer-term outlook</h2>
       <p class="muted" id="longStatus">Loading daily prices for Bitcoin, Ethereum, the other coins and gold…</p>
       <div id="longRows"></div>
       <p class="muted">Uses about 10 months of daily prices: Bitcoin's own trend, Ethereum, eight other coins (how many are rising, whether they lead or lag Bitcoin), gold, volatility and how stretched price is. Re-tested every week on days it had not seen. Lean is for Bitcoin finishing above where today opened (midnight UTC, which is 4 PM in Portland). Over days, price is mostly random, so even a good lean here is slim.</p>
     </section>
 
-    <section class="card">
+    <section data-tab="now" class="card" aria-label="Spike watch">
+      <h2>Spike watch</h2>
+      <p id="spMain">Loading…</p>
+      <p class="muted" id="spNote"></p>
+      <h3>Is another coin moving first?</h3>
+      <p id="spLead">Checking minute by minute…</p>
+      <h3>Alerts</h3>
+      <div class="alertrow" style="margin-top:0"><button type="button" id="alertBtn">Alerts: off</button><span class="muted" id="alertNote"></span></div>
+      <div class="chips" id="moveChips" role="group" aria-label="Alert me when price moves by"></div>
+      <p class="muted" id="moveNote"></p>
+    </section>
+
+    <section data-tab="now" class="card">
       <h2>Now vs. this time yesterday</h2>
       <div class="tiles">
         <div><span>Now</span><b id="nowPrice">–</b></div>
@@ -150,9 +182,10 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       </div>
       <p class="muted" id="readout">Touch the line to see a price.</p>
       <div id="chart"></div>
+      <p class="muted">▲▼ sharp moves, ◆ early warnings. Big marks are huge moves.</p>
     </section>
 
-    <section class="card">
+    <section data-tab="data" class="card">
       <h2>Other markets</h2>
       <table class="mk">
         <thead><tr><th>Asset</th><th>Price</th><th>1 hour</th><th>24 hours</th><th>Same as BTC</th></tr></thead>
@@ -161,7 +194,7 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <p class="muted">Same as BTC is the share of the last 30 days' 15-minute windows that went the same way as Bitcoin. Gold is PAXG, a token backed by gold, so it can differ from the gold market.</p>
     </section>
 
-    <section class="card">
+    <section data-tab="data" class="card">
       <h2>Other exchanges</h2>
       <table class="mk">
         <thead><tr><th>Source</th><th>Bitcoin</th><th>Vs Coinbase</th></tr></thead>
@@ -170,13 +203,13 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <p class="muted" id="exNote"></p>
     </section>
 
-    <section class="card">
+    <section data-tab="data" class="card">
       <h2>What moved the call</h2>
       <p class="muted" style="margin-bottom:10px">The model learns from the last 30 days how much each input has mattered. Biggest push first.</p>
       <ul id="inputs"></ul>
     </section>
 
-    <section class="card">
+    <section data-tab="learn" class="card">
       <h2>This time on past days</h2>
       <p id="histSum"></p>
       <p class="muted" id="hourSum"></p>
@@ -188,7 +221,35 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <button type="button" class="more" id="more"></button>
     </section>
 
-    <section class="card" aria-label="Patterns">
+    <section data-tab="learn" class="card" aria-label="Who moves first">
+      <h2>Who moves first?</h2>
+      <p id="ldSum">Loading the other coins…</p>
+      <h3>Last 8 hours, 15-minute candles</h3>
+      <div class="chips" id="ldChips" role="group" aria-label="Compare Bitcoin with"></div>
+      <div id="ldChart" class="pat"></div>
+      <p class="muted" id="ldLegend"></p>
+      <h3>By time of day (yours)</h3>
+      <table id="leadGrid"></table>
+      <p class="muted" id="ldNote"></p>
+    </section>
+
+    <section data-tab="learn" class="card" aria-label="Best times to trade">
+      <h2>Best times to trade</h2>
+      <p id="btNow"></p>
+      <p class="muted" id="btNote"></p>
+      <h3>Violent and quiet hours (your time)</h3>
+      <p id="btVol"></p>
+      <h3>When the model has been most right</h3>
+      <div id="btHit"></div>
+      <p class="muted" id="btHitNote"></p>
+      <h3>When Kalshi is cheapest to trade</h3>
+      <p id="btSpread"></p>
+      <h3>Patterns that are real</h3>
+      <p id="btScan"></p>
+      <p class="muted" id="btScanNote"></p>
+    </section>
+
+    <section data-tab="learn" class="card" aria-label="Patterns">
       <h2>Patterns</h2>
       <p class="muted" id="patNote"></p>
       <h3>Hour of day (your time)</h3>
@@ -203,7 +264,7 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
       <p class="muted" id="patSimNote"></p>
     </section>
 
-    <section class="card">
+    <section data-tab="data" class="card">
       <h2>How often the model has been right</h2>
       <div class="tiles">
         <div><span>Every window</span><b id="recAll"></b><small class="muted" id="recAllN"></small></div>
@@ -220,9 +281,114 @@ footer{color:var(--ink2);font-size:13px;padding:4px 2px}
     </section>
   </div>
 
+  <nav id="tabs" role="tablist" aria-label="Sections">
+    <button type="button" role="tab" data-go="now">Now</button>
+    <button type="button" role="tab" data-go="hour">Hour &amp; ahead</button>
+    <button type="button" role="tab" data-go="learn">Patterns</button>
+    <button type="button" role="tab" data-go="data">Data</button>
+  </nav>
   <footer>Prices are Coinbase BTC-USD. Kalshi settles on a 60-second average of the CF Benchmarks index, so a close window can settle the other way. Times are your phone's; Kalshi tickers use Eastern. Past results don't predict the next move. Not financial advice.</footer>
 </main>
 
+<script id="spike">
+// Spike forecast and lead/lag maths. Pure functions, shared by the page and api/alert.js.
+var SP = (() => {
+  const DAY = 86400, S15 = 900, WARN = 0.35, BIG = 0.9;
+  const mean = a => a.reduce((x, y) => x + y, 0) / a.length;
+  const median = a => { const b = [...a].sort((x, y) => x - y); return b.length ? b[b.length >> 1] : 0; };
+  const rng = c => Math.max((c.h - c.l) / c.o, 2e-5);
+
+  // Least squares with a small ridge.
+  function ols(X, Y) {
+    const k = X[0].length, A = Array.from({ length: k }, () => new Float64Array(k + 1));
+    for (let i = 0; i < X.length; i++) for (let a = 0; a < k; a++) { for (let b = 0; b < k; b++) A[a][b] += X[i][a] * X[i][b]; A[a][k] += X[i][a] * Y[i]; }
+    for (let a = 0; a < k; a++) A[a][a] += 1e-3 * X.length * (a ? 0.01 : 1e-6) + 1e-9;
+    for (let a = 0; a < k; a++) {
+      let p = a; for (let r = a + 1; r < k; r++) if (Math.abs(A[r][a]) > Math.abs(A[p][a])) p = r;
+      [A[a], A[p]] = [A[p], A[a]];
+      for (let r = 0; r < k; r++) if (r !== a) { const f = A[r][a] / A[a][a]; for (let c = a; c <= k; c++) A[r][c] -= f * A[a][c]; }
+    }
+    return A.map((r, i) => r[k] / r[i]);
+  }
+  // What is known at the start of window T: how wild the last 15 min, 1 h, 6 h and 24 h were, volume, and this time of day on past days.
+  function row(m, T) {
+    const r = [], v = [];
+    for (let i = 1; i <= 96; i++) { const c = m.get(T - i * S15); if (c && c.h != null) { r.push([i, rng(c)]); v.push([i, c.v || 0]); } }
+    if (r.length < 80 || r[0][0] !== 1) return null;
+    const upto = (a, n) => mean(a.filter(x => x[0] <= n).map(x => x[1])), day = upto(r, 96), tod = [];
+    for (let d = 1; d <= 14; d++) for (const k of [-1, 0, 1]) { const c = m.get(T - d * DAY + k * S15); if (c && c.h != null) tod.push(rng(c)); }
+    const lv = Math.log((v[0][1] + 1e-9) / (upto(v, 96) + 1e-9));
+    return [1, Math.log(r[0][1]), Math.log(upto(r, 4)), Math.log(upto(r, 24)), Math.log(day), Math.max(-3, Math.min(3, lv)), tod.length ? Math.log(mean(tod) / day) : 0];
+  }
+  function train(rows) {
+    if (rows.length < 300) return null;
+    const w = ols(rows.map(r => r.x), rows.map(r => r.y)), res = rows.map(r => r.y - r.x.reduce((s, v, i) => s + v * w[i], 0)).sort((a, b) => a - b);
+    const ys = rows.map(r => r.y).sort((a, b) => a - b);
+    return { w, res, thr: ys[Math.floor(ys.length * BIG)] };
+  }
+  function prob(fit, x) {
+    const need = fit.thr - x.reduce((s, v, i) => s + v * fit.w[i], 0);
+    let lo = 0, hi = fit.res.length; while (lo < hi) { const m = (lo + hi) >> 1; if (fit.res[m] > need) hi = m; else lo = m + 1; }
+    return { p: 1 - lo / fit.res.length, typical: Math.exp(x.reduce((s, v, i) => s + v * fit.w[i], 0)), big: Math.exp(fit.thr) };
+  }
+  function rowsOf(m) {
+    const out = [];
+    for (const T of [...m.keys()].sort((a, b) => a - b)) { const c = m.get(T); if (c.h == null) continue; const x = row(m, T); if (x) out.push({ T, x, y: Math.log(rng(c)) }); }
+    return out;
+  }
+  // Forecast for the window starting at T, using only finished candles before it.
+  function forecast(m, T, rows) {
+    const fit = train((rows || rowsOf(m)).filter(r => r.T < T)), x = row(m, T);
+    return fit && x ? { T, ...prob(fit, x), n: fit.res.length } : null;
+  }
+  // Replay: refit once a day on earlier windows only.
+  function replay(m, rows) {
+    const R = rows || rowsOf(m), calls = [];
+    let fit = null, next = 0;
+    for (let i = 960; i < R.length; i++) {
+      if (R[i].T >= next || !fit) { fit = train(R.slice(0, i)); next = R[i].T + DAY; }
+      const f = prob(fit, R[i].x);
+      calls.push({ T: R[i].T, p: f.p, hit: R[i].y >= fit.thr });
+    }
+    const w = calls.filter(c => c.p >= WARN), hits = calls.filter(c => c.hit);
+    return { n: calls.length, base: calls.length ? hits.length / calls.length : null, warned: w.length, right: w.filter(c => c.hit).length, big: hits.length, days: calls.length / 96, warnedT: new Set(w.map(c => c.T)) };
+  }
+
+  // Does `coin` move before `btc`? Takes out the part of the coin's move it shared with Bitcoin, then checks
+  // whether what is left lines up with Bitcoin's NEXT candle. Extreme candles are capped so one can't decide it.
+  function lead(btc, coin, step, keep) {
+    const q = [];
+    for (const t of [...btc.keys()].sort((a, b) => a - b)) {
+      if (keep && !keep(t + step)) continue;
+      const b0 = btc.get(t - step), b1 = btc.get(t), b2 = btc.get(t + step), c0 = coin.get(t - step), c1 = coin.get(t);
+      if (b0 && b1 && b2 && c0 && c1) q.push([Math.log(c1.c / c0.c), Math.log(b1.c / b0.c), Math.log(b2.c / b1.c)]);
+    }
+    if (q.length < 100) return null;
+    const cap = j => { const m = mean(q.map(r => r[j])), s = Math.sqrt(mean(q.map(r => (r[j] - m) ** 2))) || 1e-12; return q.map(r => Math.max(-3 * s, Math.min(3 * s, r[j] - m))); };
+    const C = cap(0), B = cap(1), N = cap(2), dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0), beta = dot(C, B) / (dot(B, B) || 1e-18);
+    const e = C.map((v, i) => v - beta * B[i]);
+    const z = (a, b) => dot(a, b) / Math.sqrt((dot(a, a) || 1e-18) * (dot(b, b) || 1e-18)) * Math.sqrt(a.length), h = e.length >> 1;
+    const sd = Math.sqrt(dot(e, e) / e.length), all = z(e, N), z1 = z(e.slice(0, h), N.slice(0, h)), z2 = z(e.slice(h), N.slice(h));
+    let n = 0, ok = 0; e.forEach((v, i) => { if (Math.abs(v) >= 1.5 * sd && N[i]) { n++; if (Math.sign(v) === Math.sign(N[i])) ok++; } });
+    return { n: q.length, z: all, real: all >= 3.3 && z1 >= 1 && z2 >= 1, beta, pass: dot(e, N) / (dot(e, e) || 1e-18), sd, jumps: n, right: ok };
+  }
+  // One-minute version: is a proven leader jumping right now, before Bitcoin has followed?
+  function leadNow(btc, coins, now) {
+    const T = Math.floor(now / 60) * 60 - 60, out = [];
+    for (const [sym, m] of Object.entries(coins)) {
+      const s = lead(btc, m, 60); if (!s) continue;
+      const b0 = btc.get(T - 60), b1 = btc.get(T), c0 = m.get(T - 60), c1 = m.get(T);
+      const e = b0 && b1 && c0 && c1 ? Math.log(c1.c / c0.c) - s.beta * Math.log(b1.c / b0.c) : 0;
+      out.push({ sym, ...s, jump: e, fire: s.real && Math.abs(e) >= 2 * s.sd, dir: e >= 0 ? 1 : -1, expect: s.pass * e });
+    }
+    return out.sort((a, b) => b.z - a.z);
+  }
+  // Size of a normal minute, to tell a huge move from an ordinary one.
+  function minuteSize(btc) { return median([...btc.values()].map(c => Math.abs(c.c - c.o))); }
+  const huge = (d, usual) => usual > 0 && Math.abs(d) >= 5 * usual;
+  return { WARN, forecast, replay, rowsOf, lead, leadNow, minuteSize, huge, median };
+})();
+</script>
 <script id="logic">
 // Pure functions: no DOM, no network.
 var NC = (() => {
@@ -558,6 +724,61 @@ var NC = (() => {
   }
   const stackProb = (st, pModel, kMid, imb, other, btc, sig) => (st && st.w ? predict(st.w, stackX(pModel, kMid, imb, other, btc, sig)) : null);
 
+  // ---------- pattern scan: which "easy patterns" are real? ----------
+  // Tests many simple patterns on the 15-minute candles. Because testing lots of patterns always turns up some that look good by luck,
+  // a pattern only counts as "standing out" if it is very unlikely by chance (z of 3.3+) AND leans the same way in both halves of the data.
+  function patternScan(candles, hourOf, dowOf) {
+    const keys = [...candles.keys()].sort((a, b) => a - b), tests = new Map();
+    if (keys.length < 2000) return { tests: 0, found: [], base: null, n: 0 };
+    const mid = keys[Math.floor(keys.length / 2)], DN = ['Sundays', 'Mondays', 'Tuesdays', 'Wednesdays', 'Thursdays', 'Fridays', 'Saturdays'];
+    let up = 0, n = 0;
+    const add = (name, t, isUp) => { let e = tests.get(name); if (!e) tests.set(name, e = { name, n: [0, 0], up: [0, 0] }); const h = t < mid ? 0 : 1; e.n[h]++; if (isUp) e.up[h]++; };
+    for (const t of keys) {
+      const c = candles.get(t), isUp = c.c >= c.o;
+      n++; if (isUp) up++;
+      const h = hourOf(t), q = Math.floor((t % 3600) / 900), d = dowOf(t);
+      add(`${h % 12 || 12}${h < 12 ? 'am' : 'pm'} hour (your time)`, t, isUp);
+      add(DN[d], t, isUp);
+      add(['First', 'Second', 'Third', 'Last'][q] + ' 15 minutes of the hour', t, isUp);
+      add(d === 0 || d === 6 ? 'Weekend' : 'Weekday', t, isUp);
+      const p1 = candles.get(t - STEP), p2 = candles.get(t - 2 * STEP), p3 = candles.get(t - 3 * STEP), p4 = candles.get(t - 4 * STEP);
+      const dr = x => (x ? (x.c >= x.o ? 1 : -1) : 0);
+      if (p1 && p2 && dr(p1) === dr(p2)) add(`After 2 ${dr(p1) > 0 ? 'up' : 'down'} candles in a row`, t, isUp);
+      if (p1 && p2 && p3 && dr(p1) === dr(p2) && dr(p2) === dr(p3)) add(`After 3 ${dr(p1) > 0 ? 'up' : 'down'} candles in a row`, t, isUp);
+      if (p1 && p2 && p3 && p4 && [p1, p2, p3, p4].every(x => dr(x) === dr(p1))) add(`After 4 ${dr(p1) > 0 ? 'up' : 'down'} candles in a row`, t, isUp);
+      if (p1) {
+        const sg = vol(candles, t - STEP);
+        if (sg) { const r = Math.log(p1.c / p1.o) / sg; if (r > 1.5) add('After a big up candle', t, isUp); if (r < -1.5) add('After a big down candle', t, isUp); }
+      }
+    }
+    const base = up / n, list = [];
+    for (const e of tests.values()) {
+      const N = e.n[0] + e.n[1], U = e.up[0] + e.up[1];
+      if (N < 150) continue;
+      const z = (U / N - base) / Math.sqrt(base * (1 - base) / N);
+      const zh = e.n.map((m, i) => (m > 30 ? (e.up[i] / m - base) / Math.sqrt(base * (1 - base) / m) : 0));
+      const stable = zh[0] * z > 0 && zh[1] * z > 0 && Math.abs(zh[0]) >= 1 && Math.abs(zh[1]) >= 1;
+      list.push({ name: e.name, n: N, up: U / N, z, stable });
+    }
+    list.sort((a, b) => Math.abs(b.z) - Math.abs(a.z));
+    return { tests: list.length, base, n, found: list.filter(x => Math.abs(x.z) >= 3.3 && x.stable), top: list.slice(0, 4) };
+  }
+  // The model's own hit rate for each hour of the day, from its walk-forward predictions.
+  function hitByHour(pairs, hourOf) {
+    const out = Array.from({ length: 24 }, () => ({ n: 0, w: 0 }));
+    for (const q of pairs || []) { if (q[2] == null) continue; const h = out[hourOf(q[2])]; h.n++; if ((q[0] >= 0.5) === (q[1] === 1)) h.w++; }
+    return out.map(h => ({ n: h.n, acc: h.n ? h.w / h.n : null }));
+  }
+  // Kalshi's average bid/ask gap (what you give up to get in and out) for each hour of the day.
+  function spreadByHour(snaps, hourOf) {
+    const out = Array.from({ length: 24 }, () => ({ n: 0, s: 0 }));
+    for (const x of snaps || []) {
+      if (x.yes_bid == null || x.yes_ask == null || x.yes_bid < 5 || x.yes_ask > 95) continue;
+      const h = out[hourOf(Date.parse(x.t) / 1000)]; h.n++; h.s += x.yes_ask - x.yes_bid;
+    }
+    return out.map(h => ({ n: h.n, spread: h.n >= 15 ? h.s / h.n : null }));
+  }
+
   // ---------- hour-ahead strikes and patterns ----------
   // Chance Bitcoin finishes above strike K when `tau` seconds remain, from the model's chance of up (p0) for the window.
   // Half normal, half fat-tailed (t with 4 degrees of freedom), because Bitcoin has more big moves than a bell curve says.
@@ -569,6 +790,21 @@ var NC = (() => {
     const z = (Math.log(price / K) + PhiInv(q) * sig * Math.sqrt(size / STEP) * (tau / size)) / s;
     const t = z * Math.SQRT2, u = t / Math.sqrt(1 + t * t / 4), ft = 0.5 + 0.375 * u * (1 - u * u / 12);
     return Math.min(0.995, Math.max(0.005, 0.5 * Phi(z) + 0.5 * ft));
+  }
+  // How big a move Kalshi's own prices expect until the market closes, as a log-return sd (median over strikes near the money).
+  function impliedMove(rows, price) {
+    const v = [];
+    for (const r of rows || []) {
+      if (!(r.k > 0) || r.ya == null || r.yb == null) continue;
+      const m = (r.ya + r.yb) / 200;
+      if (m < 0.1 || m > 0.9) continue;
+      const z = PhiInv(m), l = Math.log(price / r.k);
+      if (Math.abs(z) < 0.25 || l * z <= 0) continue;
+      v.push(l / z);
+    }
+    if (v.length < 3) return null;
+    v.sort((a, b) => a - b);
+    return v[Math.floor(v.length / 2)];
   }
   // Up-rate and average move for each hour of the day (hour numbers come from `hourOf`, so the caller picks the time zone).
   function hourStats(candles, hourOf) {
@@ -704,7 +940,7 @@ var NC = (() => {
     return { T, h, p0, sd: f.sd, raw: f.raw, push, ref: dc(maps.BTC, T - DAY) };
   }
 
-  return { DAY, STEP, LOOKBACK, LONG_H, stackRows, stackFit, stackProb, mean2, fitCal, applyCal, strikeProb, hourStats, streaks, similar, longFeatures, longBacktest, longNow, dvol, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
+  return { DAY, STEP, LOOKBACK, LONG_H, patternScan, hitByHour, spreadByHour, impliedMove, stackRows, stackFit, stackProb, mean2, fitCal, applyCal, strikeProb, hourStats, streaks, similar, longFeatures, longBacktest, longNow, dvol, ALTS, GOLD, FEATURES, dirOf, buildWindows, priceAt, fill, ret, vol, pastDays, features, fit, predict,
     backtest, nowModel, liveProb, targets, wilson, agreement, feeCents, trade, Phi, PhiInv };
 })();
 </script>
@@ -738,6 +974,7 @@ var NC = (() => {
       for (const base of [...bases]) {
         try {
           const res = await fetch(`${base}/products/${product}${path}`, { cache: 'no-store' });
+          if (res.status === 429) await sleep(1500);
           if (!res.ok) throw new Error(`HTTP ${res.status}`);
           const data = await res.json();
           if (base !== bases[0]) bases.reverse();
@@ -759,22 +996,27 @@ var NC = (() => {
   async function fetchCandles(product, target, from, to, label) {
     const chunks = [];
     for (let end = to; end >= from; end -= 300 * STEP) chunks.push([Math.max(from, end - 299 * STEP), end]);
-    let done = 0;
+    const have = (a, b) => { for (let t = Math.ceil(a / STEP) * STEP; t <= b; t += STEP) if (!target.has(t)) return false; return true; };
+    const todo = chunks.filter(([a, b]) => !have(a, b - STEP));
+    let done = 0, errors = 0, newestFailed = false;
     const got = new Map();
-    for (let i = 0; i < chunks.length; i += 3) {
+    for (let i = 0; i < todo.length; i += 2) {
       const started = Date.now();
-      await Promise.all(chunks.slice(i, i + 3).map(async ([a, b]) => {
-        const rows = await getJSON(`/candles?granularity=900&start=${iso(a)}&end=${iso(b)}`, product);
-        for (const row of rows) {
-          const [t, , , open, close] = row;
-          if (Number(t) + STEP <= nowSec()) got.set(Number(t), product === 'BTC-USD'
-            ? { o: Number(open), c: Number(close), l: Number(row[1]), h: Number(row[2]), v: Number(row[5]) } : { o: Number(open), c: Number(close) });
-        }
-        if (label && !loaded) $('statusText').textContent = `Loading ${label} prices… ${Math.round(100 * ++done / chunks.length)}%`;
+      await Promise.all(todo.slice(i, i + 2).map(async ([a, b]) => {
+        try {
+          const rows = await getJSON(`/candles?granularity=900&start=${iso(a)}&end=${iso(b)}`, product);
+          for (const row of rows) {
+            const [t, , , open, close] = row;
+            if (Number(t) + STEP <= nowSec()) got.set(Number(t), product === 'BTC-USD'
+              ? { o: Number(open), c: Number(close), l: Number(row[1]), h: Number(row[2]), v: Number(row[5]) } : { o: Number(open), c: Number(close) });
+          }
+        } catch { errors++; if (b === to) newestFailed = true; }
+        if (label && !loaded) $('statusText').textContent = `Loading ${label} prices… ${Math.round(100 * ++done / todo.length)}%`;
       }));
-      if (i + 3 < chunks.length) await sleep(Math.max(0, 450 - (Date.now() - started)));
+      if (i + 2 < todo.length) await sleep(Math.max(0, 700 - (Date.now() - started)));
     }
-    for (const [t, v] of got) target.set(t, v); // only keep complete downloads
+    for (const [t, v] of got) target.set(t, v); // keep every piece that arrived; the rest fills in on the next try
+    if (newestFailed || (errors && !target.size)) throw new Error('candles');
   }
 
   const cacheKey = sym => (sym === 'BTC' ? CACHE : `nc-c-${sym}`);
@@ -814,7 +1056,7 @@ var NC = (() => {
   }
   async function syncLive() {
     const price = Number((await getJSON('/ticker')).price);
-    if (price > 0) live = price;
+    if (price > 0) { live = price; noteTick(price); }
   }
   async function syncYesterday() {
     const t = nowSec() - DAY;
@@ -860,6 +1102,153 @@ var NC = (() => {
     renderExtras(); renderCall(); renderHourly();
   }
 
+  // ---------- fast-move alerts ----------
+  const SPAN = 60, COOL = 30, CHOICES = [15, 50, 100, 200];
+  let move = 15, usualMin = 0, alertsOn = false, samples = [], lastAlert = 0, alerts = [], audioCtx = null, barTimer = 0;
+  try { alerts = JSON.parse(localStorage.getItem('nc-alerts') || '[]').filter(a => a.t > nowSec() - DAY - 7200); } catch {}
+  try { alertsOn = localStorage.getItem('nc-alerts-on') === '1'; const m = Number(localStorage.getItem('nc-move')); if (CHOICES.includes(m)) move = m; } catch {}
+  function beep(times = 2) {
+    try {
+      audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      for (let i = 0; i < times; i++) { const d = i * 0.22, o = audioCtx.createOscillator(), g = audioCtx.createGain(); o.frequency.value = 880; o.connect(g); g.connect(audioCtx.destination); g.gain.setValueAtTime(0.25, audioCtx.currentTime + d); g.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + d + 0.18); o.start(audioCtx.currentTime + d); o.stop(audioCtx.currentTime + d + 0.2); }
+    } catch {}
+  }
+  function showAlert(cls, title, sub, mark, beeps) {
+    alerts.push(mark);
+    const big = alerts.filter(a => a.h || !a.d).slice(-60), small = alerts.filter(a => a.d && !a.h).slice(-40); // keep the chart readable
+    alerts = [...big, ...small].sort((x, y) => x.t - y.t);
+    try { localStorage.setItem('nc-alerts', JSON.stringify(alerts)); } catch {}
+    const bar = $('alertBar');
+    bar.className = cls; bar.style.display = 'block';
+    bar.replaceChildren(title, el('small', '', sub + ' · tap to dismiss'));
+    clearTimeout(barTimer); barTimer = setTimeout(() => { bar.style.display = 'none'; }, 30000);
+    beep(beeps);
+    drawChart(yday);
+  }
+  function noteTick(price) {
+    const t = Date.now() / 1000;
+    samples.push([t, price]);
+    while (samples.length && samples[0][0] < t - SPAN) samples.shift();
+    if (!alertsOn || !loaded) return;
+    let lo = samples[0], hi = samples[0];
+    for (const s of samples) { if (s[1] < lo[1]) lo = s; if (s[1] > hi[1]) hi = s; }
+    const up = price - lo[1] >= move && lo[0] < t, down = hi[1] - price >= move && hi[0] < t;
+    if (!up && !down) return;
+    const dirUp = up && (!down || lo[0] > hi[0]), from = dirUp ? lo : hi, d = price - from[1], big = SP.huge(d, usualMin);
+    const prev = [...alerts].reverse().find(a => a.d);
+    if (prev && t - lastAlert < COOL && prev.d === (dirUp ? 1 : -1) && !(big && !prev.h)) return; // same direction again: wait, unless it just turned huge
+    lastAlert = t;
+    const secs = Math.max(1, Math.round(t - from[0]));
+    showAlert(dirUp ? 'up' : 'down', `${dirUp ? '▲' : '▼'} ${big ? 'HUGE' : 'SHARP'} MOVE ${dirUp ? 'UP' : 'DOWN'} ${signed(d)}`, `${money(from[1])} → ${money(price)} in ${secs}s`, { t: Math.floor(t), p: price, d: dirUp ? 1 : -1, h: big ? 1 : 0 }, big ? 5 : 2);
+  }
+  function setAlertBtn() {
+    $('alertBtn').textContent = alertsOn ? 'Alerts: on' : 'Alerts: off';
+    $('alertNote').textContent = alertsOn ? 'Works while this page is open.' : 'Tap to turn on moves and early warnings.';
+    $('moveChips').replaceChildren(...CHOICES.map(v => {
+      const b = el('button', '', `$${v}+`); b.type = 'button'; b.setAttribute('aria-pressed', String(v === move));
+      b.addEventListener('click', () => { move = v; try { localStorage.setItem('nc-move', String(v)); } catch {} setAlertBtn(); });
+      return b;
+    }));
+    const ms = [...min1.BTC.values()], hit = ms.length > 60 ? ms.filter(c => c.h - c.l >= move).length / ms.length : null;
+    $('moveNote').textContent = hit == null ? 'Alerts when price moves this much within a minute.'
+      : `Over the last ${Math.round(ms.length / 60)} hours, ${Math.round(hit * 100)}% of minutes moved $${move} or more. A normal minute moves ${money(usualMin)}.${hit > 0.25 ? ' That is a lot of alerts, so pick a higher number to catch only the big ones.' : ''}`;
+  }
+  $('alertBtn').addEventListener('click', () => {
+    alertsOn = !alertsOn;
+    try { localStorage.setItem('nc-alerts-on', alertsOn ? '1' : '0'); } catch {}
+    if (alertsOn) beep();
+    setAlertBtn();
+  });
+  $('alertBar').addEventListener('click', () => { $('alertBar').style.display = 'none'; });
+
+  // ---------- spike watch: early warnings and who moves first ----------
+  const min1 = { BTC: new Map() }, spike = { key: '', now: null, rec: null, lead: [], warned: 0, leadAt: 0, busy: false, last: 0, grid: null, gridKey: '', pick: 'ETH' };
+  async function syncMinutes() {
+    if (spike.busy || Date.now() - spike.last < 55000) return;
+    spike.busy = true; spike.last = Date.now();
+    const cut = Math.floor(nowSec() / 60) * 60;
+    for (const sym of ['BTC', ...NC.ALTS]) {
+      try {
+        const res = await getJSON('/candles?granularity=60', `${sym}-USD`);
+        min1[sym] = new Map(res.filter(r => r[0] < cut).map(r => [Number(r[0]), { l: +r[1], h: +r[2], o: +r[3], c: +r[4] }]));
+      } catch {}
+      await sleep(120);
+    }
+    spike.busy = false;
+    usualMin = SP.minuteSize(min1.BTC);
+    const { BTC, ...coins } = min1;
+    spike.lead = SP.leadNow(BTC, coins, cut);
+    const f = spike.lead.find(x => x.fire);
+    if (f && alertsOn && live && nowSec() - spike.leadAt > 300) {
+      spike.leadAt = nowSec();
+      showAlert('warn', `◆ ${f.sym} ${f.dir > 0 ? 'JUMPED' : 'DROPPED'} FIRST`, `Bitcoin followed ${f.right} of ${f.jumps} times in the last 5 hours`, { t: nowSec(), p: live, d: 0, h: 0 }, 3);
+    }
+    setAlertBtn(); renderSpike();
+  }
+  function updateSpike() {
+    const T = Math.floor(nowSec() / STEP) * STEP, key = `${T}:${candles.size}`;
+    if (!loaded || !candles.has(T - STEP) || key === spike.key) return;
+    spike.key = key;
+    const rows = SP.rowsOf(candles);
+    spike.now = SP.forecast(candles, T, rows); spike.rec = SP.replay(candles, rows);
+    const f = spike.now;
+    const r = spike.rec, useless = r.warned >= 10 && r.right / r.warned < 1.5 * r.base; // don't alert on something its own test says is noise
+    if (f && f.p >= SP.WARN && !useless && alertsOn && live && spike.warned !== T) {
+      spike.warned = T;
+      showAlert('warn', `◆ SPIKE WARNING ${Math.round(f.p * 100)}%`, `Big swing likely before ${clock(T + STEP)}, direction not known`, { t: nowSec(), p: live, d: 0, h: 0 }, 3);
+    }
+    renderSpike();
+  }
+  function renderSpike() {
+    const f = spike.now, r = spike.rec;
+    if (f && live) {
+      const hot = f.p >= SP.WARN;
+      $('spMain').replaceChildren(el('b', hot ? 'warn' : '', hot ? '◆ Spike likely' : f.p >= 0.18 ? 'Spike risk is raised' : 'Calm'), ` until ${clock(f.T + STEP)}: ${Math.round(f.p * 100)}% chance of a big swing. Usual is about 10%. Big means ${money(f.big * live)} or more from low to high.`);
+      const pairs = record && size === STEP && record.pairs ? record.pairs.filter(p => r.warnedT.has(p[2])) : [], right = pairs.filter(p => (p[0] >= 0.5) === (p[1] > 0)).length;
+      $('spNote').textContent = r && r.warned >= 10
+        ? `Tested on the past ${Math.round(r.days)} days it hadn't seen: ${r.warned} warnings, ${Math.round(100 * r.right / r.warned)}% were followed by a big swing, against ${Math.round(100 * r.base)}% of all windows. It caught ${r.right} of ${r.big} big swings.${r.right / r.warned < 1.5 * r.base ? ' That is barely better than chance, so these warnings are switched off for now.' : pairs.length >= 30 ? ` Up or down was called right ${Math.round(100 * right / pairs.length)}% of the time in those windows, so treat it as "get ready", not as a side to buy.` : ' It says when, not which way.'}`
+        : r && r.n ? `Tested on the past ${Math.round(r.days)} days: only ${r.warned} warning${r.warned === 1 ? '' : 's'}, too few to judge.` : 'Needs more history to test itself.';
+    }
+    const L = spike.lead, real = L.filter(x => x.real);
+    if (L.length) $('spLead').textContent = real.length
+      ? `Right now, yes: ${real.slice(0, 3).map(x => `${x.sym} (Bitcoin went the same way next minute after ${x.right} of ${x.jumps} jumps)`).join(', ')}. You get a warning when one jumps first.`
+      : `No. Over the last 5 hours none of ${L.length} coins has moved ahead of Bitcoin by a minute more than luck would. Closest is ${L[0].sym}.`;
+  }
+  const BLOCKS = ['12–4a', '4–8a', '8a–12', '12–4p', '4–8p', '8p–12'];
+  function renderLead() {
+    if (!loaded) return;
+    const syms = NC.ALTS.filter(x => others[x].size > 500), T = Math.floor(nowSec() / STEP) * STEP, key = `${T}:${syms.map(x => others[x].size).join()}`;
+    if (!syms.length) return;
+    if (spike.gridKey !== key) {
+      spike.gridKey = key;
+      const block = t => Math.floor(new Date(t * 1000).getHours() / 4);
+      spike.grid = syms.map(sym => ({ sym, all: SP.lead(candles, others[sym], STEP), by: BLOCKS.map((_, b) => SP.lead(candles, others[sym], STEP, t => block(t) === b)) }));
+      const g = spike.grid, nowB = block(T), hits = g.flatMap(r => r.by.map((x, b) => ({ sym: r.sym, b, x }))).filter(h => h.x && h.x.real), whole = g.filter(r => r.all && r.all.real);
+      $('ldSum').textContent = hits.length || whole.length
+        ? [whole.length ? `Leads Bitcoin all day: ${whole.map(r => r.sym).join(', ')}.` : '', hits.length ? `At certain times: ${hits.map(h => `${h.sym} ${BLOCKS[h.b]}`).join(', ')}.` : ''].join(' ').trim()
+        : `No coin reliably moves a full 15 minutes ahead of Bitcoin, at any time of day, in the last ${Math.round(candles.size / 96)} days. They mostly move together.`;
+      const head = el('tr'); head.append(el('th', '', ''), ...BLOCKS.map((b, i) => el('th', i === nowB ? 'now' : '', b)));
+      $('leadGrid').replaceChildren(head, ...g.map(r => { const tr = el('tr'); tr.append(el('td', '', r.sym), ...r.by.map(x => el('td', x && x.real ? 'yes' : '', !x ? '–' : `${x.real ? '✓ ' : ''}${Math.round(100 * x.right / Math.max(1, x.jumps))}%`))); return tr; }));
+      $('ldNote').textContent = 'Each number: after that coin jumped on its own, how often Bitcoin\'s next 15 minutes went the same way. 50% is a coin flip. ✓ means it passed a strict test in both halves of the data. Without ✓, a high number is most likely luck. Bold is now.';
+      $('ldChips').replaceChildren(...syms.map(x => { const b = el('button', '', x); b.type = 'button'; b.addEventListener('click', () => { spike.pick = x; renderLead(); }); return b; }));
+    }
+    for (const b of $('ldChips').children) b.setAttribute('aria-pressed', String(b.textContent === spike.pick));
+    // Two lines, both as % change since the left edge.
+    const W = 330, H = 150, L = 36, from = T - 33 * STEP, line = m => { const a = []; let base = null; for (let t = from; t < T; t += STEP) { const c = m.get(t); if (c) { base ??= c.c; a.push([t, (c.c / base - 1) * 100]); } } return a; };
+    const A = line(candles), B = line(others[spike.pick]);
+    if (A.length < 2 || B.length < 2) { $('ldChart').replaceChildren(); return; }
+    const vals = [...A, ...B].map(p => p[1]), lo = Math.min(...vals), hi = Math.max(...vals), pad = (hi - lo) * 0.1 || 0.1, x = t => L + (t - from) / (T - from) * (W - L - 6), y = v => 8 + (hi + pad - v) / (hi - lo + 2 * pad) * (H - 28);
+    const path = (P, col) => `<path d="${P.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join('')}" style="fill:none;stroke:var(--${col});stroke-width:2;stroke-linejoin:round"/>`;
+    let g = '';
+    for (const v of [lo, (lo + hi) / 2, hi]) g += `<line x1="${L}" x2="${W - 6}" y1="${y(v)}" y2="${y(v)}" style="stroke:var(--grid)"/><text x="0" y="${y(v) + 3}">${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}%</text>`;
+    for (let t = Math.ceil(from / 7200) * 7200; t < T; t += 7200) if (x(t) > L + 10 && x(t) < W - 16) g += `<text x="${x(t)}" y="${H - 5}" text-anchor="middle">${new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric' })}</text>`;
+    $('ldChart').innerHTML = `<svg class="pat" viewBox="0 0 ${W} ${H}" role="img" aria-label="Bitcoin and ${spike.pick}, percent change over the last 8 hours">${g}${path(B, 'orange')}${path(A, 'blue')}</svg>`;
+    const kb = el('i', 'key'), ko = el('i', 'key'); kb.style.background = 'var(--blue)'; ko.style.background = 'var(--orange)';
+    const end = P => { const v = P[P.length - 1][1]; return `${v >= 0 ? '+' : '−'}${Math.abs(v).toFixed(2)}%`; };
+    $('ldLegend').replaceChildren(kb, `Bitcoin ${end(A)}   `, ko, `${spike.pick} ${end(B)}. If orange turns before blue again and again, it leads.`);
+  }
+
   // ---------- live feed (WebSocket) ----------
   let ws = null, wsTry = 0, raf = 0, lastChart = 0;
   function tick() {
@@ -887,7 +1276,7 @@ var NC = (() => {
       if (m.type !== 'ticker' || !(Number(m.price) > 0)) return;
       const sym = String(m.product_id || 'BTC-USD').replace('-USD', '');
       if (sym === 'BTC') {
-        live = Number(m.price);
+        live = Number(m.price); noteTick(live);
         const T = currentWindow(), q = Number(m.last_size);
         if (flow.T !== T) flow = { T, buy: 0, sell: 0 };
         if (q > 0) { if (m.side === 'buy') flow.buy += q; else if (m.side === 'sell') flow.sell += q; }
@@ -950,8 +1339,9 @@ var NC = (() => {
       hourly.sim = NC.similar(candles, now, others);
       hourly.hours = NC.hourStats(candles, t => new Date(t * 1000).getHours());
       hourly.streaks = NC.streaks(candles);
+      hourly.scan = NC.patternScan(candles, t => new Date(t * 1000).getHours(), t => new Date(t * 1000).getDay());
     } catch (e) { hourly.cur = null; }
-    renderHourly(); renderPatterns();
+    renderHourly(); renderPatterns(); renderBestTimes();
   }
   function renderHourly() {
     const rows = $('hrRows');
@@ -966,6 +1356,14 @@ var NC = (() => {
     const dir = p >= 0.5 ? 1 : -1;
     $('hrLine').textContent = `Ends ${clock(E)} · ${dir > 0 ? '▲ UP' : '▼ DOWN'} ${Math.round(100 * Math.max(p, 1 - p))}% vs. the hour's open of ${money(cur.ref)}`;
     $('hrSub').textContent = `Target at ${clock(E)}: ${money(tg.mid)}, likely range ${money(tg.lo)} to ${money(tg.hi)}. ${Math.floor(tau / 60)} min left.`;
+    // Kalshi's own prices say how much movement is left in the hour; far better than a full-day average for the last few minutes.
+    let sigH = cur.sig, volNote = '';
+    const im = kh ? NC.impliedMove(kh.rows, live) : null;
+    if (im) {
+      const own = cur.sig * Math.sqrt(tau / STEP), clamped = Math.min(own * 2.5, Math.max(own * 0.4, im));
+      sigH = clamped / Math.sqrt(tau / STEP);
+      volNote = `Kalshi's prices expect about ±${money(live * im)} more movement; the model's full-day average would say ±${money(live * own)}. The table uses Kalshi's. `;
+    }
     let list;
     if (kh) {
       list = [...kh.rows].sort((a, b) => Math.abs(a.k - live) - Math.abs(b.k - live)).slice(0, 9).sort((a, b) => b.k - a.k);
@@ -974,15 +1372,15 @@ var NC = (() => {
       list = [4, 3, 2, 1, 0, -1, -2, -3, -4].map(i => ({ k: base + i * 100, ya: null, yb: null }));
     }
     for (const r of list) {
-      const pa = NC.strikeProb(cur.p0, r.k, live, tau, 3600, cur.sig), tr = r.ya != null && r.yb != null ? NC.trade(pa, r.ya, 100 - r.yb) : null;
-      const tx = el('td', '', tr ? `${tr.name === 'UP' ? 'Yes' : 'No'} ${tr.cents}¢ ${tr.edge >= 0 ? '+' : '−'}${Math.abs(tr.edge).toFixed(1)}¢` : '–');
+      const pa = NC.strikeProb(cur.p0, r.k, live, tau, 3600, sigH), tr0 = r.ya != null && r.yb != null ? NC.trade(pa, r.ya, 100 - r.yb) : null, tail = r.ya != null && (r.ya <= 8 || r.yb >= 92), tr = tail ? null : tr0;
+      const tx = el('td', tail ? 'muted' : '', tr ? `${tr.name === 'UP' ? 'Yes' : 'No'} ${tr.cents}¢ ${tr.edge >= 0 ? '+' : '−'}${Math.abs(tr.edge).toFixed(1)}¢` : tail ? 'long shot' : '–');
       if (tr && tr.edge >= 3) tx.className = 'up';
       const tr_ = el('tr');
       tr_.append(el('td', '', money(r.k)), el('td', '', `${Math.round(pa * 100)}%`), el('td', '', r.ya != null ? `${r.ya}¢` : '–'), tx);
       rows.append(tr_);
     }
-    $('hrNote').textContent = (kh ? "Kalshi's hourly 'above' prices, read from Kalshi. " : "Couldn't load Kalshi's hourly prices, so only the model's odds show. ")
-      + "Model is the chance Bitcoin ends above that strike. Best buy is the better side after Kalshi's fee; +3¢ or more is worth a look. Kalshi settles on the average of the last minute of the CF index, not one price, so a strike within a few dollars of the price is close to a coin flip either way.";
+    $('hrNote').textContent = volNote + (kh ? "Kalshi's hourly 'above' prices, read from Kalshi. " : "Couldn't load Kalshi's hourly prices, so only the model's odds show. ")
+      + "Model is the chance Bitcoin ends above that strike. Best buy is the better side after Kalshi's fee; +3¢ or more is worth a look. Contracts at 8¢ or less (or 92¢+) are marked long shot: the model is least reliable there, so no edge is shown. Kalshi settles on the average of the last minute of the CF index, not one price, so a strike within a few dollars of the price is close to a coin flip either way.";
   }
 
   // ---------- patterns ----------
@@ -1003,6 +1401,58 @@ var NC = (() => {
     });
     for (const h of [0, 6, 12, 18]) mk('text', { x: L + h * bw, y: H - 2 }, h === 0 ? '12a' : h === 12 ? '12p' : String(h % 12) + (h < 12 ? 'a' : 'p'));
     box.replaceChildren(svg);
+  }
+  const hourNow = () => new Date().getHours();
+  function renderChecks(p, k, elapsed, left, t) {
+    const ul = $('checks');
+    if (!ul) return;
+    const hs = hourly.hours, avg = hs ? hs.reduce((a, h) => a + (h.abs || 0), 0) / 24 : 0, here = hs && hs[hourNow()] && hs[hourNow()].abs;
+    const hf = avg && here ? here / avg : null, pl = paperLedger(), lean = Math.max(p, 1 - p);
+    const items = [
+      ['Kalshi prices loaded or typed', !!(k || touched), k || touched ? 'yes' : 'no'],
+      ['Edge of 3¢ or more after the fee', !!(t && t.edge >= 3), t ? `${t.edge >= 0 ? '+' : '−'}${Math.abs(t.edge).toFixed(1)}¢` : '–'],
+      ['Contract priced 10¢ to 90¢', !!(t && t.cents >= 10 && t.cents <= 90), t ? `${t.cents}¢` : '–'],
+      ['Model leans 55% or more', !!(t && lean >= 0.55 && (t.name === 'UP') === (p >= 0.5)), `${Math.round(lean * 100)}%`],
+      ['At least 2 minutes left', left >= 120 && elapsed >= 20, `${Math.floor(left / 60)}m ${left % 60}s`],
+      ['Enough movement this hour', hf == null ? null : hf >= 0.8, hf == null ? 'loading' : `${hf.toFixed(1)}× normal`],
+      ['Paper trades positive after 50+', pl.n >= 50 && pl.net > 0, `${pl.n} trades, ${pl.net >= 0 ? '+' : '−'}${Math.abs(pl.net).toFixed(0)}¢`],
+    ];
+    ul.replaceChildren(...items.map(([label, ok, note]) => {
+      const li = el('li'), b = el('b', ok === null ? 'flat' : ok ? 'up' : 'down', `${ok === null ? '–' : ok ? '✓' : '✗'} ${note}`);
+      li.append(el('span', '', label), b);
+      return li;
+    }));
+    const pass = items.filter(i => i[1] === true).length;
+    $('checkVerdict').textContent = pass === items.length ? 'All checks pass. This is the kind of window the app would paper-trade.'
+      : `${pass} of ${items.length} checks pass. ${pl.n < 50 ? 'The last one only turns green after 50 paper trades that made money, so treat every trade as unproven until then.' : 'Wait for the rest to turn green.'}`;
+  }
+  function renderBestTimes() {
+    if (!$('btNow') || !hourly.hours) return;
+    const hs = hourly.hours, hn = hourNow(), avg = hs.reduce((a, h) => a + (h.abs || 0), 0) / 24, lab = h => `${h % 12 || 12}${h < 12 ? 'am' : 'pm'}`;
+    const ranked = hs.map((h, i) => ({ i, m: avg && h.abs != null ? h.abs / avg : null })).filter(x => x.m != null).sort((a, b) => b.m - a.m);
+    const fmt = x => `${lab(x.i)} (${x.m.toFixed(1)}×)`;
+    $('btNow').textContent = ranked.length ? `Right now (${lab(hn)}) is ${(hs[hn].abs / avg).toFixed(1)}× the usual movement. ${hs[hn].abs / avg >= 1.25 ? 'A violent hour.' : hs[hn].abs / avg < 0.8 ? 'A quiet hour.' : 'About normal.'}` : '';
+    $('btNote').textContent = 'More movement does not mean more profit. Kalshi prices it in. Quiet hours are mostly coin flips, and violent hours are where a bad trade costs the most.';
+    $('btVol').textContent = ranked.length ? `Most violent: ${ranked.slice(0, 4).map(fmt).join(', ')}. Quietest: ${ranked.slice(-4).reverse().map(fmt).join(', ')}.` : '';
+    // model hit rate by hour of day
+    const hits = size === 900 && record && record.pairs ? NC.hitByHour(record.pairs, t => new Date(t * 1000).getHours()) : null;
+    if (hits && hits.some(h => h.n)) {
+      const nAvg = hits.reduce((a, h) => a + h.n, 0) / 24, noise = 98 / Math.sqrt(Math.max(nAvg, 1));
+      barChart($('btHit'), hits.map(h => (h.acc == null ? null : h.acc * 100)), { min: 35, max: 65, mid: 50, band: [50 - noise, 50 + noise], minLabel: '35%', maxLabel: '65%', now: hn,
+        label: 'Share of calls the model got right, by hour of day', color: v => (v >= 50 ? 'var(--up)' : 'var(--down)') });
+      $('btHitNote').textContent = `About ${Math.round(nAvg)} calls per hour, so anything inside the dashed lines (${Math.round(50 - noise)}% to ${Math.round(50 + noise)}%) is luck. Blue mark is now.`;
+    } else { $('btHit').replaceChildren(); $('btHitNote').textContent = 'Shown in the 15-minute view.'; }
+    // Kalshi spread by hour
+    const sp = hist.data ? NC.spreadByHour(hist.data.snaps, t => new Date(t * 1000).getHours()) : null, ok = sp ? sp.map((x, i) => ({ i, s: x.spread })).filter(x => x.s != null) : [];
+    $('btSpread').textContent = ok.length >= 6 ? `Cheapest (smallest bid/ask gap): ${[...ok].sort((a, b) => a.s - b.s).slice(0, 3).map(x => `${lab(x.i)} (${x.s.toFixed(1)}¢)`).join(', ')}. Priciest: ${[...ok].sort((a, b) => b.s - a.s).slice(0, 3).map(x => `${lab(x.i)} (${x.s.toFixed(1)}¢)`).join(', ')}.`
+      : 'Needs the collector to run for a day or two to see which hours cost the least.';
+    // pattern scan
+    const sc = hourly.scan;
+    if (sc && sc.n) {
+      $('btScan').textContent = sc.found.length ? sc.found.map(f => `${f.name}: up ${(f.up * 100).toFixed(1)}% of ${f.n.toLocaleString()} (usual ${(sc.base * 100).toFixed(1)}%)`).join('. ') + '.'
+        : `None. Of ${sc.tests} simple patterns tested (hours, weekdays, streaks, big candles), none stands out beyond what luck would produce.`;
+      $('btScanNote').textContent = `Closest: ${sc.top.map(f => `${f.name} ${(f.up * 100).toFixed(1)}%`).join('; ')}. A pattern only counts when it is a 1-in-1,000 fluke or rarer and leans the same way in both halves of the ${Math.round(sc.n / 96)} days. Test that many patterns and a few always look good by luck.`;
+    } else { $('btScan').textContent = 'Building…'; $('btScanNote').textContent = ''; }
   }
   function renderPatterns() {
     if (!$('patUp') || !hourly.hours) return;
@@ -1027,6 +1477,20 @@ var NC = (() => {
       $('patSimNote').textContent = 'Closest matches: ' + sm.examples.map(e => `${new Date(e.T * 1000).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric' })} (${e.ret >= 0 ? '+' : '−'}${Math.abs(e.ret * 100).toFixed(2)}%)`).join(', ') + '. With 40 matches the up-share is only trustworthy beyond about 66% or below 34%.';
     } else { $('patSim').textContent = 'Not enough history yet.'; $('patSimNote').textContent = ''; }
   }
+
+
+  // ---------- tabs ----------
+  let tab = 'now';
+  try { tab = localStorage.getItem('nc-tab') || 'now'; } catch {}
+  if (!['now', 'hour', 'learn', 'data'].includes(tab)) tab = 'now';
+  function showTab(name, user) {
+    tab = name;
+    document.querySelectorAll('[data-tab]').forEach(sec => { sec.hidden = sec.dataset.tab !== name; });
+    document.querySelectorAll('#tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.go === name)));
+    if (user) { try { localStorage.setItem('nc-tab', name); } catch {} scrollTo(0, 0); dispatchEvent(new Event('resize')); }
+  }
+  document.querySelectorAll('#tabs button').forEach(b => b.addEventListener('click', () => showTab(b.dataset.go, true)));
+  showTab(tab, false);
 
   // ---------- longer-term outlook ----------
   const long = { maps: null, res: {}, at: 0, busy: false, err: false, shownDay: 0 };
@@ -1140,8 +1604,15 @@ var NC = (() => {
       ? `Kalshi right now: Up ${k.up ?? '–'}¢, Down ${k.dn ?? '–'}¢. Strike ${k.strike ? money(k.strike) : '–'}.`
       : size === 900 ? "Couldn't load Kalshi's price. Type the prices from the Kalshi app." : 'Kalshi prices load for the 15-minute view only. Type prices from the app.';
     if (k && !touched) { if (k.up != null) $('upPrice').value = k.up; if (k.dn != null) $('dnPrice').value = k.dn; }
-    const t = NC.trade(p, Number($('upPrice').value), Number($('dnPrice').value));
     const box = $('verdict');
+    if (!k && !touched) {
+      box.className = 'verdict';
+      box.replaceChildren(el('strong', '', 'Enter the Kalshi prices to see if there is an edge'), el('span', '', `The model puts ${p >= 0.5 ? 'UP' : 'DOWN'} at ${pp(Math.max(p, 1 - p))}, but whether that pays depends on what Kalshi charges. Type the Up and Down prices from the Kalshi app.`));
+      renderChecks(p, k, elapsed, left, null);
+      return;
+    }
+    const t = NC.trade(p, Number($('upPrice').value), Number($('dnPrice').value));
+    renderChecks(p, k, elapsed, left, t);
     if (!t) { box.className = 'verdict'; box.replaceChildren(el('strong', '', 'Enter both prices from 1 to 99'), el('span', '', '')); return; }
     const lr = liveRecord();
     const proof = lr.n >= 50 ? `Your phone's log so far: ${rate({ wins: lr.right, n: lr.n })} right over ${lr.n} windows.`
@@ -1432,9 +1903,10 @@ var NC = (() => {
     const dot = (t, v) => `<circle cx="${x(t)}" cy="${y(v)}" r="4.5" style="fill:var(--blue);stroke:var(--surface);stroke-width:2"/>`;
     if (then) svg += dot(now - DAY, then);
     if (live) svg += dot(now, live);
+    for (const a of alerts) if (a.t >= from) svg += `<text x="${x(a.t)}" y="${y(a.p) + (a.d > 0 ? -8 : a.d < 0 ? 18 : -20)}" text-anchor="middle" style="fill:var(--${a.d > 0 ? 'up' : a.d < 0 ? 'down' : 'warn'});font-size:${a.h ? 18 : a.d ? 10 : 13}px;font-weight:700">${a.d > 0 ? '▲' : a.d < 0 ? '▼' : '◆'}</text>`;
     svg += `<line id="cross" y1="${top}" y2="${height - bottom}" style="stroke:var(--axis)" visibility="hidden"/>`;
 
-    box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Bitcoin price over the last 26 hours. The dashed line is the price this time yesterday.">${svg}</svg>`;
+    box.innerHTML = `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Bitcoin price over the last 26 hours. The dashed line is the price this time yesterday. Triangles mark sharp moves and diamonds mark early warnings.">${svg}</svg>`;
     chartState = { pts, x };
     if (picked) showPoint(picked);
   }
@@ -1486,8 +1958,10 @@ var NC = (() => {
   }, 1000);
   setInterval(() => { if (document.visibilityState === 'visible') { refresh(false); syncExtras(); loadLong(); loadHistory(); } }, 10000);
   setInterval(() => { if (loaded && long.maps) renderLong(); }, 1000);
+  setInterval(() => { if (!loaded) return; updateSpike(); if (!othersBusy) renderLead(); if (document.visibilityState === 'visible' && !busy && !othersBusy) syncMinutes(); }, 1000);
   setInterval(() => { if (loaded) { updateHourly(); renderHourly(); } }, 1000);
 
+  setAlertBtn();
   restore('BTC', candles);
   for (const x of SYMS) restore(x, others[x]);
   render();
